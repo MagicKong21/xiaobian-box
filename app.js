@@ -43,7 +43,7 @@ const SYSTEM_CORNER_RADIUS = 32;
 const CONTINUOUS_CORNER_EXPONENT = 4;
 const CONTINUOUS_CORNER_EXTENT = 1.52866483;
 const BLUE_BG_ASSET_URL = "./assets/lizhi-blue-wallpaper.png";
-const BLUE_BG_MAX_LAYERS = 3;
+const BLUE_BG_MAX_LAYERS = 5;
 const BLUE_BG_HANDLE_SIZE = 28;
 const LIZHI_DEFAULT_COLOR = "#8CC6FF";
 const BG_DEFAULT_COLOR = "#3FB9FF";
@@ -55,7 +55,7 @@ const BG_ANNOTATION_CUSTOM_COLORS = {
   pen: { key: "litu.annotationCustomColor.pen.v1", fallback: "#ff5a52", input: "#bgAnnotationPenColor" },
 };
 const BG_ASPECTS = {
-  default: { label: "默认", value: "default" },
+  default: { label: "自动", value: "default" },
   blue: { label: "蓝底（2000 / 1083）", value: "blue" },
   square: { label: "正方形（1 / 1）", value: "1:1", ratio: 1 },
   landscape: { label: "横图（4 / 3）", value: "4:3", ratio: 4 / 3 },
@@ -88,13 +88,13 @@ let marchingAntsOffset = 0;
 function createBgCanvasState() {
   return {
   background: null,
-  backgroundType: "lizhi",
+  backgroundType: "blue",
   backgroundColor: BG_DEFAULT_COLOR,
   backgroundGradient: "sky",
   backgroundImage: null,
   backgroundImageUrl: "",
   backgroundImageName: "",
-  aspectMode: "default",
+  aspectMode: "blue",
   canvasWidth: 2000,
   canvasHeight: 1083,
   defaultAspect: 2000 / 1083,
@@ -192,6 +192,7 @@ function closeBgTab(tabId) {
 }
 
 function switchBgTab(tabId, { renderTabs = true } = {}) {
+  cancelBgCrop();
   const target = bgTabList.find(tab => tab.id === tabId);
   if (!target) return;
   if (target.id === activeBgTabId) {
@@ -217,6 +218,7 @@ function switchBgTab(tabId, { renderTabs = true } = {}) {
   if (renderTabs) renderBgTabs();
   $("#blueBgEditor").hidden = false;
   $("#bgPreview").hidden = true;
+  syncBgBackgroundInputs();
   ensureUnifiedBgBackground(null, target.canvas, { preserveCanvasSize: true })
     .then(() => {
       if (activeBgTabId !== target.id) return;
@@ -588,7 +590,123 @@ function createImageEditorState() {
     coverShape: "rect",
     screen: null,
     windowSample: null,
+    frame: null,
   };
+}
+
+const IMAGE_EDITOR_FRAME_RATIOS = {
+  "16:9": [16, 9],
+  "4:3": [4, 3],
+  "1:1": [1, 1],
+};
+const IMAGE_EDITOR_FRAME_MAX_BLUR = 8;
+
+function createImageEditorFrameState() {
+  return { ratio: "16:9", fade: 12, verticalFade: 0, blur: 3, offset: 0.5, foregroundScale: 100, foregroundOffset: 0.5 };
+}
+
+function imageEditorFrameOutputSize(source = imageEditorState.documentCanvas, ratio = imageEditorState.frame?.ratio || "16:9") {
+  const [ratioWidth, ratioHeight] = IMAGE_EDITOR_FRAME_RATIOS[ratio];
+  return {
+    width: Math.round(source.height * ratioWidth / ratioHeight),
+    height: source.height,
+  };
+}
+
+function imageEditorFrameBackdropMetrics(width, height, source = imageEditorState.documentCanvas, frame = imageEditorState.frame) {
+  const blurPx = height * frame.blur / 100;
+  const pad = Math.ceil(height * IMAGE_EDITOR_FRAME_MAX_BLUR / 100 * 3);
+  const boxWidth = width + pad * 2;
+  const boxHeight = height + pad * 2;
+  const scale = Math.max(boxWidth / source.width, boxHeight / source.height);
+  const drawWidth = source.width * scale;
+  const drawHeight = source.height * scale;
+  return {
+    blurPx,
+    x: -pad + (boxWidth - drawWidth) / 2,
+    y: -pad + (boxHeight - drawHeight) * frame.offset,
+    drawWidth,
+    drawHeight,
+    slack: drawHeight - boxHeight,
+  };
+}
+
+function imageEditorFrameForegroundMetrics(width, height, source = imageEditorState.documentCanvas, frame = imageEditorState.frame) {
+  const drawHeight = height * frame.foregroundScale / 100;
+  const drawWidth = source.width * drawHeight / source.height;
+  return {
+    x: (width - drawWidth) / 2,
+    y: (height - drawHeight) * frame.foregroundOffset,
+    drawWidth,
+    drawHeight,
+    slack: drawHeight - height,
+  };
+}
+
+function snapImageEditorFrameOffset(offset, slack, tolerancePx) {
+  const centered = Math.abs(offset - 0.5) * Math.abs(slack) <= tolerancePx;
+  return { offset: centered ? 0.5 : offset, centered };
+}
+
+function drawImageEditorFrame(ctx, width, height, source = imageEditorState.documentCanvas, frame = imageEditorState.frame) {
+  const backdrop = imageEditorFrameBackdropMetrics(width, height, source, frame);
+  ctx.save();
+  ctx.filter = backdrop.blurPx > 0 ? `blur(${backdrop.blurPx}px)` : "none";
+  ctx.drawImage(source, backdrop.x, backdrop.y, backdrop.drawWidth, backdrop.drawHeight);
+  ctx.restore();
+  const foreground = imageEditorFrameForegroundMetrics(width, height, source, frame);
+  const left = foreground.x;
+  const right = left + foreground.drawWidth;
+  const fadeWidth = foreground.drawWidth * frame.fade / 100;
+  const fadeHeight = foreground.drawHeight * frame.verticalFade / 100;
+  const layer = document.createElement("canvas");
+  layer.width = width;
+  layer.height = height;
+  const layerCtx = layer.getContext("2d");
+  layerCtx.drawImage(source, left, foreground.y, foreground.drawWidth, foreground.drawHeight);
+  if (fadeWidth > 0) {
+    imageEditorFrameFadeMask(layerCtx, width, height, left, right, fadeWidth, false);
+  }
+  if (fadeHeight > 0) {
+    imageEditorFrameFadeMask(layerCtx, width, height, foreground.y, foreground.y + foreground.drawHeight, fadeHeight, true);
+  }
+  ctx.drawImage(layer, 0, 0);
+}
+
+function imageEditorFrameFadeMask(layerCtx, width, height, start, end, fadeLength, vertical) {
+  const size = vertical ? height : width;
+  const alphaAt = position => {
+    if (position < start || position > end) return 0;
+    const fromStart = start > 0 ? (position - start) / fadeLength : 1;
+    const fromEnd = end < size ? (end - position) / fadeLength : 1;
+    return Math.max(0, Math.min(1, fromStart, fromEnd));
+  };
+  const stops = [0, start, start + fadeLength, end - fadeLength, end, size]
+    .map(position => Math.min(size, Math.max(0, position)))
+    .sort((a, b) => a - b);
+  const mask = vertical ? layerCtx.createLinearGradient(0, 0, 0, height) : layerCtx.createLinearGradient(0, 0, width, 0);
+  stops.forEach(position => mask.addColorStop(position / size, `rgba(0,0,0,${alphaAt(position)})`));
+  layerCtx.globalCompositeOperation = "destination-in";
+  layerCtx.fillStyle = mask;
+  layerCtx.fillRect(0, 0, width, height);
+}
+
+function syncImageEditorFrameLabels() {
+  const frame = imageEditorState.frame;
+  $("#imageEditorFrameFadeValue").textContent = `${frame.fade}%`;
+  $("#imageEditorFrameVerticalFadeValue").textContent = `${frame.verticalFade}%`;
+  $("#imageEditorFrameBlurValue").textContent = `${frame.blur}%`;
+  $("#imageEditorFrameForegroundScaleValue").textContent = `${frame.foregroundScale}%`;
+}
+
+function syncImageEditorFrameInputs() {
+  const frame = imageEditorState.frame;
+  $("#imageEditorFrameRatio").value = frame.ratio;
+  $("#imageEditorFrameFade").value = String(frame.fade);
+  $("#imageEditorFrameVerticalFade").value = String(frame.verticalFade);
+  $("#imageEditorFrameBlur").value = String(frame.blur);
+  $("#imageEditorFrameForegroundScale").value = String(frame.foregroundScale);
+  syncImageEditorFrameLabels();
 }
 
 const IMAGE_EDITOR_TAB_LIMIT = 7;
@@ -2511,6 +2629,7 @@ function renderBlueBgCanvas(forExport = false, targetCanvas = blueBgCanvas()) {
     });
     return;
   }
+  if (bgCrop.active) drawBgCropOverlay(ctx, targetCanvas);
   drawCanvasSnapGuides(ctx, targetCanvas, blueBgState.snapGuides);
   const annotating = blueBgState.toolMode === "annotation";
   const marqueeActive = blueBgState.interaction?.mode === "marquee";
@@ -2524,7 +2643,7 @@ function renderBlueBgCanvas(forExport = false, targetCanvas = blueBgCanvas()) {
     $("#blueBgStage"),
     targetCanvas,
     $("#blueBgSelectionOverlay"),
-    annotating || marqueeActive ? [] : blueBgSelectionEntries()
+    annotating || marqueeActive || bgCrop.active ? [] : blueBgSelectionEntries()
   );
 }
 
@@ -2689,6 +2808,7 @@ function selectedBlueBgLayers() {
 }
 
 async function selectUnifiedBgMaterial(index, additive = false) {
+  cancelBgCrop();
   const material = bgMaterials[index];
   if (!material) return;
   let layer = blueBgState.layers.find(item => item.materialIndex === index);
@@ -2721,6 +2841,7 @@ async function selectUnifiedBgMaterial(index, additive = false) {
 }
 
 function selectNextBlueBgLayer() {
+  cancelBgCrop();
   if (!blueBgState.layers.length) return false;
   const topToBottom = [...blueBgState.layers].reverse();
   const currentIndex = topToBottom.findIndex(layer => layer.id === blueBgState.selectedId);
@@ -3157,9 +3278,7 @@ function clearBgPointSelection() {
   setBgCanvasCursor("default");
 }
 
-function openBgBackgroundDialog() {
-  const panel = $("#bgBackgroundDialog");
-  if (!panel) return;
+function syncBgBackgroundInputs() {
   $("#bgBackgroundType").value = blueBgState.backgroundType;
   $("#bgBackgroundColor").value = localStorage.getItem(BG_CUSTOM_COLOR_KEY) || blueBgState.backgroundColor || BG_DEFAULT_COLOR;
   $("#bgBackgroundGradient").value = blueBgState.backgroundGradient || BG_GRADIENT_PRESETS[0].id;
@@ -3172,6 +3291,11 @@ function openBgBackgroundDialog() {
   feedback.textContent = "";
   feedback.hidden = true;
   syncBgBackgroundTileSelection();
+}
+
+function openBgBackgroundDialog() {
+  if (!$("#bgBackgroundDialog")) return;
+  syncBgBackgroundInputs();
   blueBgState.selectedId = null;
   blueBgState.selectedIds = [];
   blueBgState.interaction = null;
@@ -3372,6 +3496,7 @@ function syncBgEffectToolbar() {
     $("#bgEffectCornersValue").textContent = bgCornerLabel("1111");
     $("#bgEffectScaleValue").textContent = "—";
   }
+  syncBgResolutionControls();
 }
 
 function updateBlueBgControls() {
@@ -3509,6 +3634,7 @@ function expandTransparentBlueBgCanvas() {
 }
 
 async function addBlueBgFiles(fileList, reset = false) {
+  cancelBgCrop();
   const files = Array.from(fileList || []);
   if (!files.length) return;
   if (reset) {
@@ -4120,6 +4246,10 @@ function updateBgPointSelectionCursor(event) {
 
 function blueBgStagePointerDown(event) {
   if (event.button > 0 || event.target.closest(".blue-bg-context-menu")) return;
+  if (bgCrop.active) {
+    bgCropPointerDown(event);
+    return;
+  }
   annotationState = bgAnnotationState;
   const multiKey = event.metaKey || event.ctrlKey;
   const stage = $("#blueBgStage");
@@ -4180,6 +4310,10 @@ function blueBgStagePointerDown(event) {
 }
 
 function blueBgStagePointerMove(event) {
+  if (bgCrop.active) {
+    bgCropPointerMove(event);
+    return;
+  }
   annotationState = bgAnnotationState;
   if (blueBgState.interaction?.mode === "marquee") {
     moveBgMarqueeSelection(event);
@@ -4199,6 +4333,10 @@ function blueBgStagePointerMove(event) {
 }
 
 function blueBgStagePointerUp(event) {
+  if (bgCrop.active) {
+    bgCropPointerUp(event);
+    return;
+  }
   annotationState = bgAnnotationState;
   if (blueBgState.interaction?.mode === "marquee") {
     finishBgMarqueeSelection(event, event.type === "pointercancel");
@@ -4248,6 +4386,10 @@ function blueBgAnnotationAtEvent(event) {
 }
 
 function blueBgContextMenu(event) {
+  if (bgCrop.active) {
+    event.preventDefault();
+    return;
+  }
   annotationState = bgAnnotationState;
   const canvas = blueBgCanvas();
   if ((!blueBgState.layers.length && !bgAnnotationState.items.length) ||
@@ -4643,6 +4785,8 @@ async function syncImageEditorToBgMaterial() {
       layer.aspect = image.naturalWidth / image.naturalHeight;
       layer.width = layer.fitWidth * scale;
       layer.height = layer.fitHeight * scale;
+      layer.originalImage = null;
+      layer.cropRect = null;
       layer.x = centerX - layer.width / 2;
       layer.y = centerY - layer.height / 2;
       layer.hasTransparentCorners = detectImageCornerRadius(image) > 0;
@@ -4734,7 +4878,453 @@ function updateBlueBgLayerScale() {
   blueBgStatus(`所选图片缩放比例 ${Math.round(scale * 100)}% · 中心位置保持不变`);
 }
 
+function blueBgImageSize(image) {
+  return {
+    width: image.naturalWidth || image.width,
+    height: image.naturalHeight || image.height,
+  };
+}
+
+function blueBgLayerWidthLimits(layer) {
+  const ratio = layer.height / layer.width;
+  const min = Math.max(layer.fitWidth * 0.1, 80, 60 / ratio);
+  const max = layer.fitWidth * 5;
+  return { min: Math.ceil(min), max: Math.floor(max) };
+}
+
+function syncBgResolutionControls() {
+  const layers = selectedBlueBgLayers();
+  const single = layers.length === 1 && !bgCrop.active ? layers[0] : null;
+  const widthInput = $("#bgEffectWidth");
+  const heightInput = $("#bgEffectHeight");
+  widthInput.disabled = !single;
+  heightInput.disabled = !single;
+  if (!single) {
+    if (document.activeElement !== widthInput) widthInput.value = "";
+    if (document.activeElement !== heightInput) heightInput.value = "";
+    $("#bgEffectResolutionValue").textContent = layers.length > 1 ? "请只选一张" : "—";
+    $("#bgEffectResolutionHint").textContent = "";
+  } else {
+    const width = Math.round(single.width);
+    const height = Math.round(single.height);
+    if (document.activeElement !== widthInput) widthInput.value = String(width);
+    if (document.activeElement !== heightInput) heightInput.value = String(height);
+    $("#bgEffectResolutionValue").textContent = `${width} × ${height}`;
+    const source = blueBgImageSize(single.originalImage || single.image);
+    $("#bgEffectResolutionHint").textContent = single.cropRect
+      ? `原图 ${source.width} × ${source.height} · 已裁切为 ${single.baseWidth} × ${single.baseHeight}`
+      : `原图 ${source.width} × ${source.height}`;
+  }
+  const canCrop = layers.length === 1;
+  $("#bgCropStart").disabled = !canCrop || bgCrop.active;
+  $("#bgCropApply").hidden = !bgCrop.active;
+  $("#bgCropCancel").hidden = !bgCrop.active;
+  $("#bgCropReset").hidden = bgCrop.active || !(canCrop && layers[0].cropRect);
+  $("#bgCropStart").hidden = bgCrop.active;
+}
+
+function updateBlueBgLayerSize(changed) {
+  const layer = selectedBlueBgLayers()[0];
+  if (!layer || selectedBlueBgLayers().length !== 1 || bgCrop.active) return false;
+  const input = $(changed === "width" ? "#bgEffectWidth" : "#bgEffectHeight");
+  const value = Number(input.value);
+  if (!Number.isFinite(value) || value <= 0) {
+    syncBgResolutionControls();
+    return false;
+  }
+  const ratio = layer.height / layer.width;
+  const requestedWidth = changed === "width" ? value : value / ratio;
+  const limits = blueBgLayerWidthLimits(layer);
+  const width = Math.max(limits.min, Math.min(limits.max, Math.round(requestedWidth)));
+  const centerX = layer.x + layer.width / 2;
+  const centerY = layer.y + layer.height / 2;
+  layer.width = width;
+  layer.height = width * ratio;
+  layer.x = centerX - layer.width / 2;
+  layer.y = centerY - layer.height / 2;
+  expandTransparentBlueBgCanvas();
+  updateBlueBgControls();
+  renderBlueBgCanvas();
+  pushBgHistory();
+  const clamped = width !== Math.round(requestedWidth);
+  blueBgStatus(
+    `前景图尺寸 ${Math.round(layer.width)} × ${Math.round(layer.height)} · 长宽比例保持不变` +
+    (clamped ? `（已限制在 ${limits.min}–${limits.max} 宽度范围内）` : "")
+  );
+  return true;
+}
+
+const BG_CROP_MIN_SIZE = 24;
+const BG_CROP_SNAP_TOLERANCE_PX = 10;
+const bgCrop = {
+  active: false,
+  layerId: null,
+  backup: null,
+  original: null,
+  scale: 1,
+  rect: null,
+  interaction: null,
+};
+
+function bgCropLayer() {
+  return blueBgState.layers.find(layer => layer.id === bgCrop.layerId) || null;
+}
+
+function startBgCrop() {
+  if (bgCrop.active) return false;
+  const layers = selectedBlueBgLayers();
+  if (layers.length !== 1) {
+    blueBgStatus("请先选中一张前景图，再按 Shift + C 裁切。");
+    return false;
+  }
+  const layer = layers[0];
+  clearBgAnnotationSelection();
+  const original = layer.originalImage || layer.image;
+  const size = blueBgImageSize(original);
+  const crop = layer.cropRect || { x: 0, y: 0, w: size.width, h: size.height };
+  const scale = layer.width / crop.w;
+  const backup = {
+    image: layer.image,
+    originalImage: layer.originalImage,
+    cropRect: layer.cropRect,
+    x: layer.x,
+    y: layer.y,
+    width: layer.width,
+    height: layer.height,
+    aspect: layer.aspect,
+    baseWidth: layer.baseWidth,
+    baseHeight: layer.baseHeight,
+    fitWidth: layer.fitWidth,
+    fitHeight: layer.fitHeight,
+    shadow: layer.shadow,
+    round: layer.round,
+  };
+  layer.image = original;
+  layer.width = size.width * scale;
+  layer.height = size.height * scale;
+  layer.x = backup.x - crop.x * scale;
+  layer.y = backup.y - crop.y * scale;
+  layer.shadow = false;
+  layer.round = false;
+  Object.assign(bgCrop, {
+    active: true,
+    layerId: layer.id,
+    backup,
+    original,
+    scale,
+    rect: { x: backup.x, y: backup.y, width: backup.width, height: backup.height },
+    interaction: null,
+  });
+  blueBgState.toolMode = "move";
+  blueBgState.interaction = null;
+  blueBgState.snapGuides = emptySnapGuides();
+  updateBlueBgControls();
+  renderBlueBgCanvas();
+  $("#blueBgStage").focus();
+  blueBgStatus("裁切模式：拖动边或角调整范围，靠近原图边缘、中线或画布边缘会自动吸附。Enter 确认，Esc 取消。");
+  return true;
+}
+
+function endBgCropState() {
+  Object.assign(bgCrop, {
+    active: false,
+    layerId: null,
+    backup: null,
+    original: null,
+    rect: null,
+    interaction: null,
+  });
+  blueBgState.snapGuides = emptySnapGuides();
+  resetBgCanvasCursor();
+}
+
+function cancelBgCrop() {
+  if (!bgCrop.active) return false;
+  const layer = bgCropLayer();
+  if (layer && bgCrop.backup) Object.assign(layer, bgCrop.backup);
+  endBgCropState();
+  updateBlueBgControls();
+  renderBlueBgCanvas();
+  return true;
+}
+
+function applyBgCrop() {
+  const layer = bgCropLayer();
+  if (!bgCrop.active || !layer) return false;
+  const { backup, original, scale, rect } = bgCrop;
+  const size = blueBgImageSize(original);
+  const left = Math.max(0, Math.min(size.width - 1, Math.round((rect.x - layer.x) / scale)));
+  const top = Math.max(0, Math.min(size.height - 1, Math.round((rect.y - layer.y) / scale)));
+  const right = Math.max(left + 1, Math.min(size.width, Math.round((rect.x + rect.width - layer.x) / scale)));
+  const bottom = Math.max(top + 1, Math.min(size.height, Math.round((rect.y + rect.height - layer.y) / scale)));
+  const cropWidth = right - left;
+  const cropHeight = bottom - top;
+  const isFull = left === 0 && top === 0 && cropWidth === size.width && cropHeight === size.height;
+  let image = original;
+  if (!isFull) {
+    const canvas = document.createElement("canvas");
+    canvas.width = cropWidth;
+    canvas.height = cropHeight;
+    canvas.getContext("2d").drawImage(original, left, top, cropWidth, cropHeight, 0, 0, cropWidth, cropHeight);
+    image = canvas;
+  }
+  const fitRatioX = backup.fitWidth / backup.width;
+  const fitRatioY = backup.fitHeight / backup.height;
+  const nextX = layer.x + left * scale;
+  const nextY = layer.y + top * scale;
+  layer.image = image;
+  layer.originalImage = original;
+  layer.cropRect = isFull ? null : { x: left, y: top, w: cropWidth, h: cropHeight };
+  layer.baseWidth = cropWidth;
+  layer.baseHeight = cropHeight;
+  layer.aspect = cropWidth / cropHeight;
+  layer.width = cropWidth * scale;
+  layer.height = cropHeight * scale;
+  layer.fitWidth = layer.width * fitRatioX;
+  layer.fitHeight = layer.height * fitRatioY;
+  layer.x = nextX;
+  layer.y = nextY;
+  layer.shadow = backup.shadow;
+  layer.round = backup.round;
+  endBgCropState();
+  updateBlueBgControls();
+  renderBlueBgCanvas();
+  pushBgHistory();
+  blueBgStatus(
+    isFull
+      ? `已恢复完整原图 ${size.width} × ${size.height}`
+      : `已裁切为 ${cropWidth} × ${cropHeight}（原图 ${size.width} × ${size.height}）`
+  );
+  return true;
+}
+
+function resetBgCrop() {
+  const layers = selectedBlueBgLayers();
+  if (layers.length !== 1 || !layers[0].cropRect || bgCrop.active) return false;
+  if (!startBgCrop()) return false;
+  const layer = bgCropLayer();
+  bgCrop.rect = { x: layer.x, y: layer.y, width: layer.width, height: layer.height };
+  return applyBgCrop();
+}
+
+function bgCropToleranceCanvasPx(px) {
+  const canvas = blueBgCanvas();
+  const rect = canvas.getBoundingClientRect();
+  return px * canvas.width / Math.max(1, rect.width);
+}
+
+function bgCropHitHandle(point) {
+  const rect = bgCrop.rect;
+  const tolerance = bgCropToleranceCanvasPx(12);
+  const nearX = value => Math.abs(point.x - value) <= tolerance;
+  const nearY = value => Math.abs(point.y - value) <= tolerance;
+  const withinX = point.x >= rect.x - tolerance && point.x <= rect.x + rect.width + tolerance;
+  const withinY = point.y >= rect.y - tolerance && point.y <= rect.y + rect.height + tolerance;
+  const west = nearX(rect.x) && withinY;
+  const east = nearX(rect.x + rect.width) && withinY;
+  const north = nearY(rect.y) && withinX;
+  const south = nearY(rect.y + rect.height) && withinX;
+  const handle = `${north ? "n" : south ? "s" : ""}${west ? "w" : east ? "e" : ""}`;
+  if (handle) return handle;
+  const inside = point.x > rect.x && point.x < rect.x + rect.width &&
+    point.y > rect.y && point.y < rect.y + rect.height;
+  return inside ? "move" : null;
+}
+
+function bgCropSnapTargets() {
+  const layer = bgCropLayer();
+  const canvas = blueBgCanvas();
+  const x = [layer.x, layer.x + layer.width / 2, layer.x + layer.width, 0, canvas.width / 2, canvas.width];
+  const y = [layer.y, layer.y + layer.height / 2, layer.y + layer.height, 0, canvas.height / 2, canvas.height];
+  return { x, y };
+}
+
+function bgCropSnapEdges(values, targets, tolerance) {
+  let best = null;
+  values.forEach(value => {
+    const snap = nearestSnap(value, targets, tolerance);
+    if (snap && (!best || snap.distance < best.distance)) {
+      best = { target: snap.value, offset: snap.value - value, distance: snap.distance };
+    }
+  });
+  return best;
+}
+
+function updateBgCropRect(point) {
+  const layer = bgCropLayer();
+  const interaction = bgCrop.interaction;
+  const origin = interaction.rect;
+  const targets = bgCropSnapTargets();
+  const tolerance = bgCropToleranceCanvasPx(BG_CROP_SNAP_TOLERANCE_PX);
+  const bounds = { left: layer.x, top: layer.y, right: layer.x + layer.width, bottom: layer.y + layer.height };
+  const dx = point.x - interaction.start.x;
+  const dy = point.y - interaction.start.y;
+  const guides = emptySnapGuides();
+  if (interaction.handle === "move") {
+    let x = origin.x + dx;
+    let y = origin.y + dy;
+    const xSnap = bgCropSnapEdges([x, x + origin.width / 2, x + origin.width], targets.x, tolerance);
+    const ySnap = bgCropSnapEdges([y, y + origin.height / 2, y + origin.height], targets.y, tolerance);
+    if (xSnap) {
+      x += xSnap.offset;
+      guides.vertical.push(xSnap.target);
+    }
+    if (ySnap) {
+      y += ySnap.offset;
+      guides.horizontal.push(ySnap.target);
+    }
+    x = Math.max(bounds.left, Math.min(bounds.right - origin.width, x));
+    y = Math.max(bounds.top, Math.min(bounds.bottom - origin.height, y));
+    bgCrop.rect = { x, y, width: origin.width, height: origin.height };
+    blueBgState.snapGuides = guides;
+    return;
+  }
+  let left = origin.x;
+  let right = origin.x + origin.width;
+  let top = origin.y;
+  let bottom = origin.y + origin.height;
+  const handle = interaction.handle;
+  if (handle.includes("w")) {
+    left += dx;
+    const snap = nearestSnap(left, targets.x, tolerance);
+    if (snap) {
+      left = snap.value;
+      guides.vertical.push(snap.value);
+    }
+    left = Math.max(bounds.left, Math.min(right - BG_CROP_MIN_SIZE, left));
+  }
+  if (handle.includes("e")) {
+    right += dx;
+    const snap = nearestSnap(right, targets.x, tolerance);
+    if (snap) {
+      right = snap.value;
+      guides.vertical.push(snap.value);
+    }
+    right = Math.min(bounds.right, Math.max(left + BG_CROP_MIN_SIZE, right));
+  }
+  if (handle.includes("n")) {
+    top += dy;
+    const snap = nearestSnap(top, targets.y, tolerance);
+    if (snap) {
+      top = snap.value;
+      guides.horizontal.push(snap.value);
+    }
+    top = Math.max(bounds.top, Math.min(bottom - BG_CROP_MIN_SIZE, top));
+  }
+  if (handle.includes("s")) {
+    bottom += dy;
+    const snap = nearestSnap(bottom, targets.y, tolerance);
+    if (snap) {
+      bottom = snap.value;
+      guides.horizontal.push(snap.value);
+    }
+    bottom = Math.min(bounds.bottom, Math.max(top + BG_CROP_MIN_SIZE, bottom));
+  }
+  bgCrop.rect = { x: left, y: top, width: right - left, height: bottom - top };
+  blueBgState.snapGuides = guides;
+}
+
+function bgCropPointerDown(event) {
+  const handle = bgCropHitHandle(blueBgPointerPosition(event));
+  if (!handle) return;
+  bgCrop.interaction = {
+    handle,
+    start: blueBgPointerPosition(event),
+    rect: { ...bgCrop.rect },
+  };
+  $("#blueBgStage").setPointerCapture?.(event.pointerId);
+  event.preventDefault();
+}
+
+function bgCropPointerMove(event) {
+  const point = blueBgPointerPosition(event);
+  if (!bgCrop.interaction) {
+    const handle = bgCropHitHandle(point);
+    setBgCanvasCursor(handle === "move" ? "move" : (handle ? selectionCursorByHandle[handle] : "default"));
+    return;
+  }
+  updateBgCropRect(point);
+  renderBlueBgCanvas();
+  const size = bgCropPixelSize();
+  blueBgStatus(`裁切范围 ${size.width} × ${size.height}${blueBgState.snapGuides.vertical.length || blueBgState.snapGuides.horizontal.length ? " · 已吸附" : ""}`);
+}
+
+function bgCropPointerUp(event) {
+  if (!bgCrop.interaction) return;
+  bgCrop.interaction = null;
+  blueBgState.snapGuides = emptySnapGuides();
+  $("#blueBgStage").releasePointerCapture?.(event.pointerId);
+  renderBlueBgCanvas();
+}
+
+function bgCropPixelSize() {
+  return {
+    width: Math.round(bgCrop.rect.width / bgCrop.scale),
+    height: Math.round(bgCrop.rect.height / bgCrop.scale),
+  };
+}
+
+function drawBgCropOverlay(ctx, canvas) {
+  const layer = bgCropLayer();
+  if (!layer || !bgCrop.rect) return;
+  const unit = canvasDisplayUnit(canvas);
+  const { x, y, width, height } = bgCrop.rect;
+  ctx.save();
+  ctx.fillStyle = "rgba(0, 0, 0, .55)";
+  ctx.beginPath();
+  ctx.rect(0, 0, canvas.width, canvas.height);
+  ctx.rect(x, y, width, height);
+  ctx.fill("evenodd");
+  ctx.strokeStyle = "rgba(255, 255, 255, .55)";
+  ctx.lineWidth = unit;
+  ctx.setLineDash([4 * unit, 4 * unit]);
+  ctx.strokeRect(layer.x, layer.y, layer.width, layer.height);
+  ctx.setLineDash([]);
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 2 * unit;
+  ctx.strokeRect(x, y, width, height);
+  ctx.lineWidth = unit;
+  ctx.strokeStyle = "rgba(255, 255, 255, .6)";
+  for (let index = 1; index < 3; index += 1) {
+    ctx.beginPath();
+    ctx.moveTo(x + width * index / 3, y);
+    ctx.lineTo(x + width * index / 3, y + height);
+    ctx.moveTo(x, y + height * index / 3);
+    ctx.lineTo(x + width, y + height * index / 3);
+    ctx.stroke();
+  }
+  const handleSize = 10 * unit;
+  ctx.fillStyle = "#ffffff";
+  ctx.strokeStyle = "#1677ff";
+  ctx.lineWidth = 1.5 * unit;
+  [
+    [x, y], [x + width / 2, y], [x + width, y],
+    [x, y + height / 2], [x + width, y + height / 2],
+    [x, y + height], [x + width / 2, y + height], [x + width, y + height],
+  ].forEach(([handleX, handleY]) => {
+    ctx.beginPath();
+    ctx.rect(handleX - handleSize / 2, handleY - handleSize / 2, handleSize, handleSize);
+    ctx.fill();
+    ctx.stroke();
+  });
+  const size = bgCropPixelSize();
+  const label = `${size.width} × ${size.height}`;
+  const fontSize = 12 * unit;
+  ctx.font = `600 ${fontSize}px -apple-system, "PingFang SC", sans-serif`;
+  const labelWidth = ctx.measureText(label).width + 12 * unit;
+  const labelHeight = fontSize + 8 * unit;
+  const labelX = Math.max(0, Math.min(canvas.width - labelWidth, x));
+  const labelY = y - labelHeight - 6 * unit >= 0 ? y - labelHeight - 6 * unit : y + 6 * unit;
+  ctx.fillStyle = "rgba(17, 24, 39, .85)";
+  ctx.fillRect(labelX, labelY, labelWidth, labelHeight);
+  ctx.fillStyle = "#ffffff";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, labelX + 6 * unit, labelY + labelHeight / 2);
+  ctx.restore();
+}
+
 function removeSelectedBlueBgLayers() {
+  cancelBgCrop();
   const deletedLayers = selectedBlueBgLayers();
   const ids = new Set(deletedLayers.map(layer => layer.id));
   if (!ids.size) return 0;
@@ -4791,6 +5381,7 @@ function deleteSelectedBgCanvasItems() {
 }
 
 function blueBgKeyDown(event) {
+  if (bgCrop.active) return;
   if (event.key.toLowerCase() === "v" && !event.metaKey && !event.ctrlKey && !event.altKey) {
     event.preventDefault();
     event.stopPropagation();
@@ -4868,6 +5459,7 @@ async function refreshCrossOriginBlueBgImages() {
     return loadImageSource(resolvedSource);
   };
   for (const layer of blueBgState.layers) {
+    if (layer.cropRect) continue;
     const material = Number.isInteger(layer.materialIndex) ? bgMaterials[layer.materialIndex] : null;
     layer.image = await reloadIfRemote(layer.image, material?.previewUrl || layer.image?.currentSrc || layer.image?.src);
   }
@@ -5432,6 +6024,7 @@ function pushBgHistory() {
       cornerAuto: layer.cornerAuto,
       corners: bgCornersFromFlags(bgCornerFlags(layer.corners)),
       unused: layer.unused,
+      crop: layer.cropRect || null,
     })),
     selectedId: snapshot.selectedId,
     selectedIds: snapshot.selectedIds,
@@ -5455,6 +6048,7 @@ function resetBgHistory() {
 }
 
 function restoreBgHistory(index) {
+  cancelBgCrop();
   const entry = bgHistory[index];
   if (!entry) return;
   bgMaterials.forEach(material => {
@@ -5730,6 +6324,7 @@ function updateImageEditorControls() {
     "#imageEditorBlendMode",
     "#imageEditorWindowMode",
     "#imageEditorScreenMode",
+    "#imageEditorFrameMode",
     "#imageEditorExport",
   ].forEach(selector => {
     $(selector).disabled = !hasImage;
@@ -5751,19 +6346,22 @@ function updateImageEditorControls() {
   $("#imageEditorSplitMode").classList.toggle("active", imageEditorState.mode === "split");
   $("#imageEditorBlendMode").classList.toggle("active", imageEditorState.mode === "blend");
   $("#imageEditorWindowMode").classList.toggle("active", imageEditorState.mode === "window");
-  $("#imageEditorMoreButton").classList.toggle("active", ["split", "blend", "inpaint", "window"].includes(imageEditorState.mode));
+  $("#imageEditorMoreButton").classList.toggle("active", ["split", "blend", "inpaint", "window", "frame"].includes(imageEditorState.mode));
+  $("#imageEditorFrameMode").classList.toggle("active", imageEditorState.mode === "frame");
   $("#imageEditorScreenMode").classList.toggle("active", imageEditorState.mode === "screen");
   const compositeActive = ["split", "blend"].includes(imageEditorState.mode);
   const inpaintActive = imageEditorState.mode === "inpaint";
   const coverActive = imageEditorState.mode === "cover";
   const screenActive = imageEditorState.mode === "screen";
+  const frameActive = imageEditorState.mode === "frame";
   const inspector = $("#imageEditorInspector");
   $("#imageEditorCompositeControls").hidden = !compositeActive;
   $("#imageEditorInpaintControls").hidden = !inpaintActive;
   $("#imageEditorCoverControls").hidden = !coverActive;
   $("#imageEditorScreenControls").hidden = !screenActive;
-  $("#imageEditorInspectorHint").hidden = compositeActive || inpaintActive || coverActive || screenActive;
-  inspector.classList.toggle("is-disabled", !compositeActive && !inpaintActive && !coverActive && !screenActive);
+  $("#imageEditorFrameControls").hidden = !frameActive;
+  $("#imageEditorInspectorHint").hidden = compositeActive || inpaintActive || coverActive || screenActive || frameActive;
+  inspector.classList.toggle("is-disabled", !compositeActive && !inpaintActive && !coverActive && !screenActive && !frameActive);
   $("#imageEditorScreenFileButton").disabled = !hasImage;
   $("#imageEditorScreenReset").disabled = !hasImage || !screenState.corners.length;
   $("#imageEditorScreenRefine").disabled = !hasImage || screenState.corners.length !== 4;
@@ -5922,8 +6520,9 @@ function renderImageEditorCanvas() {
   const source = imageEditorState.documentCanvas;
   // 只在尺寸真的变化时才重设：赋值 width/height 会让浏览器丢弃整个画布位图，
   // 拖动角点时每帧重设会造成明显的闪烁与掉帧。
-  if (canvas.width !== source.width) canvas.width = source.width;
-  if (canvas.height !== source.height) canvas.height = source.height;
+  const outputSize = imageEditorState.mode === "frame" ? imageEditorFrameOutputSize(source) : source;
+  if (canvas.width !== outputSize.width) canvas.width = outputSize.width;
+  if (canvas.height !== outputSize.height) canvas.height = outputSize.height;
   const ctx = canvas.getContext("2d");
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   const screenState = imageEditorState.screen;
@@ -5931,6 +6530,8 @@ function renderImageEditorCanvas() {
     ctx.drawImage(screenState.preview, 0, 0, canvas.width, canvas.height);
   } else if (["split", "blend"].includes(imageEditorState.mode) && imageEditorState.secondImage) {
     drawImageEditorComposite(ctx, canvas.width, canvas.height, true);
+  } else if (imageEditorState.mode === "frame") {
+    drawImageEditorFrame(ctx, canvas.width, canvas.height);
   } else {
     ctx.drawImage(source, 0, 0);
   }
@@ -8154,7 +8755,9 @@ function setImageEditorMode(mode) {
   if (!imageEditorState.hasImage) return;
   $("#imageEditorMoreMenu").hidden = true;
   $("#imageEditorMoreButton").setAttribute("aria-expanded", "false");
+  const previousMode = imageEditorState.mode;
   imageEditorState.mode = mode;
+  if (mode === "frame") imageEditorState.frame = createImageEditorFrameState();
   imageEditorState.selection = mode === "crop"
     ? {
       x: 0,
@@ -8166,7 +8769,7 @@ function setImageEditorMode(mode) {
   imageEditorState.interaction = null;
   imageEditorState.gradient = null;
   imageEditorState.snapGuides = emptySnapGuides();
-  $("#imageEditorStage").style.cursor = (mode === "inpaint" || mode === "window") ? "none" : "";
+  $("#imageEditorStage").style.cursor = (mode === "inpaint" || mode === "window") ? "none" : mode === "frame" ? "grab" : "";
   if (mode !== "inpaint") hideImageEditorInpaintCursor();
   if (mode === "window") startImageEditorWindowProbe();
   else hideImageEditorWindowProbe();
@@ -8188,6 +8791,8 @@ function setImageEditorMode(mode) {
     imageEditorScreenHideMagnifier();
     renderImageEditorCanvas();
   }
+  if (mode === "frame") syncImageEditorFrameInputs();
+  if (mode === "frame" || previousMode === "frame") resetImageEditorZoom(imageEditorState.zoom, { preserveView: true });
   updateImageEditorControls();
   const message = mode === "remove"
     ? "区段删除：框选后拖动短边可斜切删除区域；接近矩形时会自动吸附。"
@@ -8203,6 +8808,8 @@ function setImageEditorMode(mode) {
             ? "图片融合：导入图 B，然后调节交汇位置、角度和融合宽度。"
           : mode === "gradient"
             ? "渐变：从全透明的起点拖向完全不透明的终点；按住 Shift 可吸附到 45° 倍数角度。"
+        : mode === "frame"
+          ? "横版成片：上下拖动画面可选择背景显示位置，两侧渐变与模糊可在右侧调节，满意后点击「应用横版」。"
         : mode === "screen"
           ? imageEditorScreenStatusHint()
         : mode === "window"
@@ -8325,6 +8932,20 @@ function imageEditorPointerDown(event) {
   const point = imageEditorPointerPosition(event);
   if (imageEditorState.mode === "window") {
     beginImageEditorWindowConfirmation(event, point);
+    event.preventDefault();
+    return;
+  }
+  if (imageEditorState.mode === "frame") {
+    const output = imageEditorFrameOutputSize();
+    const foreground = imageEditorFrameForegroundMetrics(output.width, output.height);
+    const onForeground = point.x >= foreground.x && point.x <= foreground.x + foreground.drawWidth;
+    if (onForeground) {
+      if (Math.abs(foreground.slack) < 1) imageEditorStatus("横版成片：前景图与画布等高，先调整「前景缩放」后再上下拖动。");
+      imageEditorState.interaction = { mode: "frame-foreground-pan", startY: point.y, startOffset: imageEditorState.frame.foregroundOffset };
+    } else {
+      imageEditorState.interaction = { mode: "frame-pan", startY: point.y, startOffset: imageEditorState.frame.offset };
+    }
+    $("#imageEditorStage").setPointerCapture?.(event.pointerId);
     event.preventDefault();
     return;
   }
@@ -8488,6 +9109,23 @@ function imageEditorPointerMove(event) {
     event.preventDefault();
     return;
   }
+  if (interaction.mode === "frame-pan" || interaction.mode === "frame-foreground-pan") {
+    const output = imageEditorFrameOutputSize();
+    const isForeground = interaction.mode === "frame-foreground-pan";
+    const metrics = isForeground
+      ? imageEditorFrameForegroundMetrics(output.width, output.height)
+      : imageEditorFrameBackdropMetrics(output.width, output.height);
+    if (Math.abs(metrics.slack) >= 1) {
+      const raw = Math.min(1, Math.max(0, interaction.startOffset - (point.y - interaction.startY) / metrics.slack));
+      const snapped = snapImageEditorFrameOffset(raw, metrics.slack, imageEditorSnapTargets().toleranceY);
+      if (isForeground) imageEditorState.frame.foregroundOffset = snapped.offset;
+      else imageEditorState.frame.offset = snapped.offset;
+      imageEditorState.snapGuides = { vertical: [], horizontal: snapped.centered ? [output.height / 2] : [] };
+      renderImageEditorCanvas();
+    }
+    event.preventDefault();
+    return;
+  }
   if (interaction.mode === "gradient") {
     imageEditorState.gradient.end = snapGradientPoint(
       imageEditorState.gradient.start,
@@ -8557,6 +9195,14 @@ function imageEditorPointerUp(event) {
   const interaction = imageEditorState.interaction;
   imageEditorState.interaction = null;
   $("#imageEditorStage").releasePointerCapture?.(event.pointerId);
+  if (interaction.mode === "frame-pan" || interaction.mode === "frame-foreground-pan") {
+    imageEditorState.snapGuides = emptySnapGuides();
+    imageEditorStatus(interaction.mode === "frame-pan"
+      ? "横版成片：背景显示位置已调整，满意后点击「应用横版」。"
+      : "横版成片：前景位置已调整，满意后点击「应用横版」。");
+    syncImageEditorOverlays();
+    return;
+  }
   if (interaction.mode === "inpaint-stroke") {
     if (interaction.strokes?.length) {
       inpaintImageEditorRegion(interaction.strokes);
@@ -8833,6 +9479,23 @@ function applyImageEditorComposite() {
   renderImageEditorCanvas();
   updateImageEditorControls();
   imageEditorStatus(`图片${compositeMode === "blend" ? "融合" : "分隔拼接"}完成 · ${result.width} × ${result.height}px`);
+}
+
+function applyImageEditorFrame() {
+  if (imageEditorState.mode !== "frame" || !imageEditorState.hasImage) return;
+  const source = imageEditorState.documentCanvas;
+  const size = imageEditorFrameOutputSize(source);
+  const result = document.createElement("canvas");
+  result.width = size.width;
+  result.height = size.height;
+  drawImageEditorFrame(result.getContext("2d"), result.width, result.height, source);
+  imageEditorState.documentCanvas = result;
+  imageEditorState.mode = "view";
+  pushImageEditorHistory();
+  renderImageEditorCanvas();
+  resetImageEditorZoom(imageEditorState.zoom, { preserveView: true });
+  updateImageEditorControls();
+  imageEditorStatus(`横版成片已应用 · 当前 ${result.width} × ${result.height}px`);
 }
 
 // —— 窗口提取：圆形探针 hover 自动扩选当前区域的外边框 ——
@@ -12629,6 +13292,26 @@ function imageModuleGlobalKeyDown(event) {
     'textarea, select, [contenteditable="true"], input:not([type="file"]):not([type="button"]):not([type="checkbox"])'
   );
   const commandKey = event.metaKey || event.ctrlKey;
+  if (moduleId === "bg" && bgCrop.active && !editing) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      applyBgCrop();
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      cancelBgCrop();
+      blueBgStatus("已取消裁切。");
+      return;
+    }
+  }
+  if (moduleId === "bg" && !editing && !commandKey && !event.altKey &&
+      event.shiftKey && event.key.toLowerCase() === "c") {
+    event.preventDefault();
+    if (bgCrop.active) applyBgCrop();
+    else startBgCrop();
+    return;
+  }
   const zoomIn = commandKey && (
     event.code === "Equal" || event.code === "NumpadAdd" || event.key === "+"
   );
@@ -12639,7 +13322,9 @@ function imageModuleGlobalKeyDown(event) {
     if (stepActiveImageModuleZoom(zoomIn ? 1 : -1)) event.preventDefault();
     return;
   }
-  if (commandKey && event.key.toLowerCase() === "e") {
+  const key = event.key.toLowerCase();
+  const saveBgImage = moduleId === "bg" && event.metaKey && key === "s";
+  if ((commandKey && key === "e") || saveBgImage) {
     event.preventDefault();
     exportActiveImageModule();
     return;
@@ -12649,7 +13334,7 @@ function imageModuleGlobalKeyDown(event) {
     deselectActiveImageModule(moduleId);
     return;
   }
-  if (commandKey && event.key.toLowerCase() === "s" && moduleId === "imageEditor") {
+  if (commandKey && key === "s" && moduleId === "imageEditor") {
     event.preventDefault();
     syncImageEditorToBgMaterial().catch(error => imageEditorStatus(error.message));
     return;
@@ -13095,6 +13780,23 @@ function bind() {
     updateBlueBgLayerScale();
   };
   $("#bgEffectScale").onchange = pushBgHistory;
+  $("#bgEffectWidth").onchange = () => updateBlueBgLayerSize("width");
+  $("#bgEffectHeight").onchange = () => updateBlueBgLayerSize("height");
+  [["width", $("#bgEffectWidth")], ["height", $("#bgEffectHeight")]].forEach(([changed, input]) => {
+    input.onkeydown = event => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        updateBlueBgLayerSize(changed);
+      }
+    };
+  });
+  $("#bgCropStart").onclick = startBgCrop;
+  $("#bgCropApply").onclick = applyBgCrop;
+  $("#bgCropCancel").onclick = () => {
+    cancelBgCrop();
+    blueBgStatus("已取消裁切。");
+  };
+  $("#bgCropReset").onclick = resetBgCrop;
   $("#bgEffectShadow").onchange = () => {
     updateBlueBgLayerOptions();
     pushBgHistory();
@@ -13262,6 +13964,33 @@ function bind() {
   $("#imageEditorSplitMode").onclick = () => setImageEditorMode("split");
   $("#imageEditorBlendMode").onclick = () => setImageEditorMode("blend");
   $("#imageEditorWindowMode").onclick = () => setImageEditorMode("window");
+  $("#imageEditorFrameMode").onclick = () => setImageEditorMode("frame");
+  $("#imageEditorFrameRatio").onchange = () => {
+    imageEditorState.frame.ratio = $("#imageEditorFrameRatio").value;
+    renderImageEditorCanvas();
+    resetImageEditorZoom(imageEditorState.zoom, { preserveView: true });
+  };
+  $("#imageEditorFrameFade").oninput = () => {
+    imageEditorState.frame.fade = Number($("#imageEditorFrameFade").value);
+    syncImageEditorFrameLabels();
+    renderImageEditorCanvas();
+  };
+  $("#imageEditorFrameBlur").oninput = () => {
+    imageEditorState.frame.blur = Number($("#imageEditorFrameBlur").value);
+    syncImageEditorFrameLabels();
+    renderImageEditorCanvas();
+  };
+  $("#imageEditorFrameVerticalFade").oninput = () => {
+    imageEditorState.frame.verticalFade = Number($("#imageEditorFrameVerticalFade").value);
+    syncImageEditorFrameLabels();
+    renderImageEditorCanvas();
+  };
+  $("#imageEditorFrameForegroundScale").oninput = () => {
+    imageEditorState.frame.foregroundScale = Number($("#imageEditorFrameForegroundScale").value);
+    syncImageEditorFrameLabels();
+    renderImageEditorCanvas();
+  };
+  $("#imageEditorApplyFrame").onclick = applyImageEditorFrame;
   $("#imageEditorSecondFileButton").onclick = () => $("#imageEditorSecondFile").click();
   $("#imageEditorSecondFile").onchange = event => {
     loadImageEditorSecondFile(event.target.files[0]).catch(err => alert(err.message));

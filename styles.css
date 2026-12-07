@@ -898,6 +898,36 @@ body.canvas-tab-dragging .bg-canvas-tab:not(.bg-canvas-tab-ghost):hover::after {
   white-space: nowrap;
 }
 .bg-effect-toolbar.is-disabled .bg-effect-control strong { color: #98a2b3; }
+.bg-effect-size-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.bg-effect-size-fields label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #667085;
+}
+.bg-effect-size-fields input[type="number"] {
+  width: 100%;
+  min-width: 0;
+  padding: 5px 6px;
+  font-variant-numeric: tabular-nums;
+}
+.bg-effect-hint {
+  color: #98a2b3;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.bg-effect-crop-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.bg-effect-crop-actions button { flex: 1 1 auto; }
+.bg-effect-crop-actions button[hidden] { display: none; }
 /* 圆角位置：四个角各一个开关，点亮＝该角有圆角，熄灭＝该角走直角。 */
 .bg-corner-grid {
   display: grid;
@@ -1828,6 +1858,7 @@ body.canvas-tab-dragging .bg-canvas-tab:not(.bg-canvas-tab-ghost):hover::after {
   display: grid;
   gap: 0;
 }
+.tool-symbol-frame { --tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7'%3E%3Crect x='2.5' y='5' width='19' height='14' rx='2'/%3E%3Crect x='7' y='8' width='10' height='8' rx='1'/%3E%3C/svg%3E"); }
 .image-editor-composite-controls[hidden] {
   display: none;
 }
@@ -1870,6 +1901,19 @@ body.canvas-tab-dragging .bg-canvas-tab:not(.bg-canvas-tab-ghost):hover::after {
   color: var(--brand-dark);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+#imageEditorFrameControls .frame-slider-row {
+  display: grid;
+  grid-template-columns: 4.5em minmax(0, 1fr) 3.5em;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+#imageEditorFrameControls .frame-slider-row > input[type="range"] {
+  width: 100%;
+}
+#imageEditorFrameControls .frame-slider-row > strong {
+  text-align: right;
 }
 .image-editor-inspector-note {
   margin: 0;

@@ -28,7 +28,7 @@
       <button data-tab="imageEditor">高级编辑</button>
     </div>
     <div class="topbar-export-actions">
-      <button id="bgExportButton" class="topbar-export-button" type="button" title="导出 (Ctrl/⌘ E)" disabled><span class="tool-symbol tool-symbol-export"></span><span>导出</span></button>
+      <button id="bgExportButton" class="topbar-export-button" type="button" title="导出 (Ctrl/⌘ E 或 ⌘ S)" disabled><span class="tool-symbol tool-symbol-export"></span><span>导出</span></button>
       <button id="imageEditorExport" class="topbar-export-button" type="button" title="导出 (Ctrl/⌘ E)" hidden disabled><span class="tool-symbol tool-symbol-export"></span><span>导出</span></button>
     </div>
     <button id="shutdownToolbox" class="shutdown-button" type="button" hidden>关闭</button>
@@ -278,13 +278,30 @@
                 <span class="bg-effect-control-heading"><span>图片缩放</span><strong id="bgEffectScaleValue">—</strong></span>
                 <input id="bgEffectScale" type="range" value="90" min="10" max="500" step="1" disabled>
               </label>
+              <div class="bg-effect-control bg-effect-resolution">
+                <span class="bg-effect-control-heading"><span>图片分辨率</span><strong id="bgEffectResolutionValue">—</strong></span>
+                <div class="bg-effect-size-fields">
+                  <label><span>宽</span><input id="bgEffectWidth" type="number" min="1" step="1" inputmode="numeric" disabled></label>
+                  <label><span>高</span><input id="bgEffectHeight" type="number" min="1" step="1" inputmode="numeric" disabled></label>
+                </div>
+                <small id="bgEffectResolutionHint" class="bg-effect-hint">修改宽或高，另一边按原比例自动变化</small>
+              </div>
+              <div class="bg-effect-control bg-effect-crop">
+                <span class="bg-effect-control-heading"><span>裁切原图</span></span>
+                <div class="bg-effect-crop-actions">
+                  <button id="bgCropStart" type="button" disabled>✂️ 裁切 (Shift + C)</button>
+                  <button id="bgCropApply" type="button" class="primary" hidden>✓ 应用 (Enter)</button>
+                  <button id="bgCropCancel" type="button" hidden>✕ 取消 (Esc)</button>
+                  <button id="bgCropReset" type="button" hidden>↺ 恢复完整原图</button>
+                </div>
+              </div>
             </div>
             <aside id="bgBackgroundDialog" class="bg-background-panel" aria-label="更改背景" hidden>
               <div class="bg-background-form">
-                <input id="bgBackgroundType" type="hidden" value="lizhi">
+                <input id="bgBackgroundType" type="hidden" value="blue">
                 <input id="bgBackgroundGradient" type="hidden" value="sky">
                 <input id="bgWallpaperSelect" type="hidden" value="macos-11">
-                <input id="bgCanvasAspect" type="hidden" value="default">
+                <input id="bgCanvasAspect" type="hidden" value="blue">
                 <input id="bgBackgroundFile" type="file" accept="image/*" hidden>
                 <input id="bgCustomWallpaperFile" type="file" accept="image/*" hidden>
                 <select id="bgBackgroundMaterial" hidden><option value="">不使用素材库图片</option></select>
@@ -326,7 +343,7 @@
                 <section class="bg-background-section bg-aspect-section" aria-labelledby="bgAspectTitle">
                   <h3 id="bgAspectTitle">画面比例</h3>
                   <div class="bg-aspect-tile-grid">
-                    <button type="button" data-bg-aspect="default" title="按照首张图片自动生成">默认</button>
+                    <button type="button" data-bg-aspect="default" title="按照首张图片自动生成">自动</button>
                     <button type="button" data-bg-aspect="blue" title="2000 : 1083">蓝底</button>
                     <button type="button" data-bg-aspect="1:1" title="1 : 1">1 : 1</button>
                     <button type="button" data-bg-aspect="4:3" title="4 : 3">4 : 3</button>
@@ -536,6 +553,7 @@
             <div class="image-editor-more">
               <button id="imageEditorMoreButton" type="button" aria-label="更多工具" title="更多工具" aria-expanded="false" disabled><span class="tool-symbol tool-symbol-more"></span><small>更多</small></button>
               <div id="imageEditorMoreMenu" class="image-editor-more-menu" hidden>
+                <button id="imageEditorFrameMode" type="button" aria-label="横版成片" title="横版成片" disabled><span class="tool-symbol tool-symbol-frame"></span><small>横版</small></button>
                 <button id="imageEditorInpaintMode" type="button" aria-label="局部修复" title="局部修复 (E)" disabled><span class="tool-symbol tool-symbol-eraser"></span><small>修复</small></button>
                 <button id="imageEditorSplitMode" type="button" aria-label="线条分隔" title="线条分隔 (S)" disabled><span class="tool-symbol tool-symbol-split"></span><small>分隔</small></button>
                 <button id="imageEditorBlendMode" type="button" aria-label="图片融合" title="图片融合 (B)" disabled><span class="tool-symbol tool-symbol-blend"></span><small>融合</small></button>
@@ -597,6 +615,21 @@
               <button id="imageEditorScreenReset" type="button" disabled>重新定位</button>
               <button id="imageEditorScreenRefine" type="button" disabled>吸附精修</button>
             </div>
+          </div>
+          <div id="imageEditorFrameControls" class="image-editor-composite-controls" hidden>
+            <label>画布比例
+              <select id="imageEditorFrameRatio">
+                <option value="16:9">16:9</option>
+                <option value="4:3">4:3</option>
+                <option value="1:1">1:1</option>
+              </select>
+            </label>
+            <label class="frame-slider-row">前景缩放 <input id="imageEditorFrameForegroundScale" type="range" min="80" max="150" step="1" value="100"> <strong id="imageEditorFrameForegroundScaleValue">100%</strong></label>
+            <label class="frame-slider-row">渐变宽度 <input id="imageEditorFrameFade" type="range" min="0" max="30" step="1" value="12"> <strong id="imageEditorFrameFadeValue">12%</strong></label>
+            <label class="frame-slider-row">渐变高度 <input id="imageEditorFrameVerticalFade" type="range" min="0" max="30" step="1" value="0"> <strong id="imageEditorFrameVerticalFadeValue">0%</strong></label>
+            <label class="frame-slider-row">模糊强度 <input id="imageEditorFrameBlur" type="range" min="0" max="8" step="0.5" value="3"> <strong id="imageEditorFrameBlurValue">3%</strong></label>
+            <p class="image-editor-inspector-note">在画面左右两侧拖动，上下调整背景显示位置；在前景图范围内拖动，上下调整前景位置（前景缩放为 100% 时无可移动余量）。靠近中线会吸附居中。两侧按渐变宽度淡出。</p>
+            <button id="imageEditorApplyFrame" class="primary" type="button">应用横版</button>
           </div>
           <div id="imageEditorInpaintControls" class="image-editor-composite-controls" hidden>
             <label>修复半径 <strong id="imageEditorInpaintSizeValue">40 px</strong></label>
@@ -783,6 +816,6 @@
     <button id="canvasTabClose" type="button" role="menuitem">关闭标签页</button>
   </div>
 
-  <script src="./app.js?v=20260925-selection-panel-integers"></script>
+  <script src="./app.js?v=20261207-bg-default-export"></script>
 </body>
 </html>
