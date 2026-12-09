@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#ffffff">
   <title>小编盒子</title>
   <link rel="icon" type="image/png" href="./assets/xiaobian-box-dragon-logo.png">
-  <link rel="stylesheet" href="./styles.css?v=20260925-selection-panel-integers">
+  <link rel="stylesheet" href="./styles.css?v=20261209-multi-image-size">
 </head>
 <body>
   <nav class="tabs" aria-label="工具导航">
@@ -284,6 +284,7 @@
                   <label><span>宽</span><input id="bgEffectWidth" type="number" min="1" step="1" inputmode="numeric" disabled></label>
                   <label><span>高</span><input id="bgEffectHeight" type="number" min="1" step="1" inputmode="numeric" disabled></label>
                 </div>
+                <label class="bg-effect-switch-row"><input id="bgEffectKeepRatio" type="checkbox" checked disabled> 保持比例</label>
                 <small id="bgEffectResolutionHint" class="bg-effect-hint">修改宽或高，另一边按原比例自动变化</small>
               </div>
               <div class="bg-effect-control bg-effect-crop">
@@ -816,6 +817,6 @@
     <button id="canvasTabClose" type="button" role="menuitem">关闭标签页</button>
   </div>
 
-  <script src="./app.js?v=20261207-bg-default-export"></script>
+  <script src="./app.js?v=20261209-multi-image-size"></script>
 </body>
 </html>

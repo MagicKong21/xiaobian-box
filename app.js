@@ -4875,26 +4875,36 @@ function blueBgImageSize(image) {
   };
 }
 
-function blueBgLayerWidthLimits(layer) {
-  const ratio = layer.height / layer.width;
-  const min = Math.max(layer.fitWidth * 0.1, 80, 60 / ratio);
-  const max = layer.fitWidth * 5;
-  return { min: Math.ceil(min), max: Math.floor(max) };
+function blueBgLayerSizeLimits(layer, dimension, keepRatio) {
+  const width = dimension === "width";
+  const size = width ? layer.width : layer.height;
+  const otherSize = width ? layer.height : layer.width;
+  const min = Math.max(width ? 80 : 60, (width ? layer.fitWidth : layer.fitHeight) * 0.1);
+  const max = (width ? layer.fitWidth : layer.fitHeight) * 5;
+  if (!keepRatio) return { min, max };
+  const otherMin = Math.max(width ? 60 : 80, (width ? layer.fitHeight : layer.fitWidth) * 0.1);
+  const otherMax = (width ? layer.fitHeight : layer.fitWidth) * 5;
+  return {
+    min: Math.max(min, otherMin * size / otherSize),
+    max: Math.min(max, otherMax * size / otherSize),
+  };
 }
 
 function syncBgResolutionControls() {
   const layers = selectedBlueBgLayers();
-  const single = layers.length === 1 && !bgCrop.active ? layers[0] : null;
+  const enabled = layers.length > 0 && !bgCrop.active;
+  const single = layers.length === 1 && enabled ? layers[0] : null;
   const widthInput = $("#bgEffectWidth");
   const heightInput = $("#bgEffectHeight");
-  widthInput.disabled = !single;
-  heightInput.disabled = !single;
-  if (!single) {
+  widthInput.disabled = !enabled;
+  heightInput.disabled = !enabled;
+  $("#bgEffectKeepRatio").disabled = !enabled;
+  if (!enabled) {
     if (document.activeElement !== widthInput) widthInput.value = "";
     if (document.activeElement !== heightInput) heightInput.value = "";
-    $("#bgEffectResolutionValue").textContent = layers.length > 1 ? "请只选一张" : "—";
+    $("#bgEffectResolutionValue").textContent = "—";
     $("#bgEffectResolutionHint").textContent = "";
-  } else {
+  } else if (single) {
     const width = Math.round(single.width);
     const height = Math.round(single.height);
     if (document.activeElement !== widthInput) widthInput.value = String(width);
@@ -4904,6 +4914,19 @@ function syncBgResolutionControls() {
     $("#bgEffectResolutionHint").textContent = single.cropRect
       ? `原图 ${source.width} × ${source.height} · 已裁切为 ${single.baseWidth} × ${single.baseHeight}`
       : `原图 ${source.width} × ${source.height}`;
+  } else {
+    const widths = new Set(layers.map(layer => Math.round(layer.width)));
+    const heights = new Set(layers.map(layer => Math.round(layer.height)));
+    if (document.activeElement !== widthInput) widthInput.value = widths.size === 1 ? String([...widths][0]) : "";
+    if (document.activeElement !== heightInput) heightInput.value = heights.size === 1 ? String([...heights][0]) : "";
+    widthInput.placeholder = widths.size === 1 ? "" : "不同";
+    heightInput.placeholder = heights.size === 1 ? "" : "不同";
+    $("#bgEffectResolutionValue").textContent = `已选 ${layers.length} 张`;
+    $("#bgEffectResolutionHint").textContent = "不同尺寸留空；输入宽或高可统一所选图片";
+  }
+  if (single || !enabled) {
+    widthInput.placeholder = "";
+    heightInput.placeholder = "";
   }
   const canCrop = layers.length === 1;
   $("#bgCropStart").disabled = !canCrop || bgCrop.active;
@@ -4914,33 +4937,43 @@ function syncBgResolutionControls() {
 }
 
 function updateBlueBgLayerSize(changed) {
-  const layer = selectedBlueBgLayers()[0];
-  if (!layer || selectedBlueBgLayers().length !== 1 || bgCrop.active) return false;
+  const layers = selectedBlueBgLayers();
+  if (!layers.length || bgCrop.active) return false;
   const input = $(changed === "width" ? "#bgEffectWidth" : "#bgEffectHeight");
   const value = Number(input.value);
   if (!Number.isFinite(value) || value <= 0) {
+    input.value = "";
     syncBgResolutionControls();
     return false;
   }
-  const ratio = layer.height / layer.width;
-  const requestedWidth = changed === "width" ? value : value / ratio;
-  const limits = blueBgLayerWidthLimits(layer);
-  const width = Math.max(limits.min, Math.min(limits.max, Math.round(requestedWidth)));
-  const centerX = layer.x + layer.width / 2;
-  const centerY = layer.y + layer.height / 2;
-  layer.width = width;
-  layer.height = width * ratio;
-  layer.x = centerX - layer.width / 2;
-  layer.y = centerY - layer.height / 2;
+  const keepRatio = $("#bgEffectKeepRatio").checked;
+  const limits = layers.map(layer => blueBgLayerSizeLimits(layer, changed, keepRatio));
+  const min = Math.ceil(Math.max(...limits.map(limit => limit.min)));
+  const max = Math.floor(Math.min(...limits.map(limit => limit.max)));
+  if (min > max) {
+    blueBgStatus("所选图片的允许尺寸范围没有交集，请分开调整。");
+    input.value = "";
+    syncBgResolutionControls();
+    return false;
+  }
+  const size = Math.max(min, Math.min(max, Math.round(value)));
+  layers.forEach(layer => {
+    const centerX = layer.x + layer.width / 2;
+    const centerY = layer.y + layer.height / 2;
+    const scale = size / layer[changed];
+    layer[changed] = size;
+    if (keepRatio) layer[changed === "width" ? "height" : "width"] *= scale;
+    layer.x = centerX - layer.width / 2;
+    layer.y = centerY - layer.height / 2;
+  });
+  input.value = String(size);
   expandTransparentBlueBgCanvas();
   updateBlueBgControls();
   renderBlueBgCanvas();
   pushBgHistory();
-  const clamped = width !== Math.round(requestedWidth);
-  blueBgStatus(
-    `前景图尺寸 ${Math.round(layer.width)} × ${Math.round(layer.height)} · 长宽比例保持不变` +
-    (clamped ? `（已限制在 ${limits.min}–${limits.max} 宽度范围内）` : "")
-  );
+  blueBgStatus(`已调整 ${layers.length} 张前景图的${changed === "width" ? "宽" : "高"}为 ${size} px` +
+    (keepRatio ? " · 各图片保持比例" : "") +
+    (size !== Math.round(value) ? `（允许范围 ${min}–${max} px）` : ""));
   return true;
 }
 

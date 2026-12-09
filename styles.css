@@ -916,6 +916,11 @@ body.canvas-tab-dragging .bg-canvas-tab:not(.bg-canvas-tab-ghost):hover::after {
   padding: 5px 6px;
   font-variant-numeric: tabular-nums;
 }
+.bg-effect-resolution .bg-effect-switch-row {
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+}
 .bg-effect-hint {
   color: #98a2b3;
   font-size: 11px;
