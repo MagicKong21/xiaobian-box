@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#ffffff">
   <title>小编盒子</title>
   <link rel="icon" type="image/png" href="./assets/xiaobian-box-dragon-logo.png">
-  <link rel="stylesheet" href="./styles.css?v=20261209-multi-image-size">
+  <link rel="stylesheet" href="./styles.css?v=20261209-collage2">
 </head>
 <body>
   <nav class="tabs" aria-label="工具导航">
@@ -26,10 +26,12 @@
     <div class="tab-buttons">
       <button data-tab="bg" class="active">美化 / 标注</button>
       <button data-tab="imageEditor">高级编辑</button>
+      <button data-tab="collage">拼贴墙</button>
     </div>
     <div class="topbar-export-actions">
       <button id="bgExportButton" class="topbar-export-button" type="button" title="导出 (Ctrl/⌘ E 或 ⌘ S)" disabled><span class="tool-symbol tool-symbol-export"></span><span>导出</span></button>
       <button id="imageEditorExport" class="topbar-export-button" type="button" title="导出 (Ctrl/⌘ E)" hidden disabled><span class="tool-symbol tool-symbol-export"></span><span>导出</span></button>
+      <button id="collageExport" class="topbar-export-button" type="button" title="导出透明 PNG" hidden disabled><span class="tool-symbol tool-symbol-export"></span><span>导出</span></button>
     </div>
     <button id="shutdownToolbox" class="shutdown-button" type="button" hidden>关闭</button>
   </nav>
@@ -701,6 +703,90 @@
       </div>
     </section>
 
+    <section id="collage" class="panel">
+      <div class="collage-box">
+        <input id="collageFile" type="file" accept="image/*" multiple hidden>
+        <div id="collageStage" class="image-editor-stage collage-stage" aria-label="拼贴墙画布">
+          <canvas id="collageCanvas"></canvas>
+          <div class="annotation-placeholder">
+            <button id="collageEmptyImport" class="canvas-empty-import" type="button">导入截图</button>
+          </div>
+        </div>
+        <aside class="image-editor-inspector collage-inspector" aria-label="拼贴墙参数">
+          <section class="collage-section">
+            <div class="collage-section-head">
+              <h3>素材</h3>
+              <span id="collageCount" class="muted">0 张</span>
+            </div>
+            <div id="collageThumbs" class="collage-thumbs"></div>
+            <div class="collage-actions">
+              <button id="collageImport" type="button">＋ 添加截图</button>
+              <button id="collageClear" type="button" disabled>清空</button>
+            </div>
+          </section>
+          <section class="collage-section">
+            <h3>排版</h3>
+            <label class="bg-effect-control">
+              <span class="bg-effect-control-heading"><span>画布比例</span></span>
+              <select id="collageRatio">
+                <option value="1.333">4 : 3</option>
+                <option value="1">1 : 1</option>
+                <option value="0.75">3 : 4</option>
+                <option value="1.778">16 : 9</option>
+              </select>
+            </label>
+            <label class="bg-effect-control">
+              <span class="bg-effect-control-heading"><span>卡片大小</span><strong id="collageSizeValue">30%</strong></span>
+              <input id="collageSize" type="range" min="15" max="60" value="30" data-unit="%">
+            </label>
+            <label class="bg-effect-control">
+              <span class="bg-effect-control-heading"><span>间距</span><strong id="collageGapValue">3%</strong></span>
+              <input id="collageGap" type="range" min="0" max="10" step="0.5" value="3" data-unit="%">
+            </label>
+            <label class="bg-effect-control">
+              <span class="bg-effect-control-heading"><span>错落</span><strong id="collageStaggerValue">35%</strong></span>
+              <input id="collageStagger" type="range" min="0" max="80" value="35" data-unit="%">
+            </label>
+            <label class="bg-effect-control">
+              <span class="bg-effect-control-heading"><span>倾斜角度</span><strong id="collageAngleValue">12°</strong></span>
+              <input id="collageAngle" type="range" min="-30" max="30" value="12" data-unit="°">
+            </label>
+            <label class="bg-effect-control">
+              <span class="bg-effect-control-heading"><span>圆角</span><strong id="collageRadiusValue">20 px</strong></span>
+              <input id="collageRadius" type="range" min="0" max="60" value="20" data-unit=" px">
+            </label>
+            <label class="bg-effect-control">
+              <span class="bg-effect-control-heading"><span>阴影</span><strong id="collageShadowValue">40%</strong></span>
+              <input id="collageShadow" type="range" min="0" max="100" value="40" data-unit="%">
+            </label>
+            <label class="bg-effect-switch-row"><input id="collageRepeat" type="checkbox" checked> 重复素材铺满画面</label>
+          </section>
+          <section class="collage-section">
+            <h3>边缘淡出</h3>
+            <label class="bg-effect-control">
+              <span class="bg-effect-control-heading"><span>左</span><strong id="collageFadeLeftValue">35%</strong></span>
+              <input id="collageFadeLeft" type="range" min="0" max="60" value="35" data-unit="%">
+            </label>
+            <label class="bg-effect-control">
+              <span class="bg-effect-control-heading"><span>右</span><strong id="collageFadeRightValue">5%</strong></span>
+              <input id="collageFadeRight" type="range" min="0" max="60" value="5" data-unit="%">
+            </label>
+            <label class="bg-effect-control">
+              <span class="bg-effect-control-heading"><span>上</span><strong id="collageFadeTopValue">15%</strong></span>
+              <input id="collageFadeTop" type="range" min="0" max="60" value="15" data-unit="%">
+            </label>
+            <label class="bg-effect-control">
+              <span class="bg-effect-control-heading"><span>下</span><strong id="collageFadeBottomValue">25%</strong></span>
+              <input id="collageFadeBottom" type="range" min="0" max="60" value="25" data-unit="%">
+            </label>
+            <label class="bg-effect-switch-row"><input id="collagePreviewBg" type="checkbox"> 用浅灰底预览</label>
+          </section>
+          <p class="image-editor-inspector-note">在画布上拖动可平移卡片墙，双击回到居中。导出为透明 PNG，宽 2000 px。</p>
+        </aside>
+        <div id="collageStatus" class="annotation-status muted">请先导入截图</div>
+      </div>
+    </section>
+
     <section id="button" class="panel">
       <div class="box">
         <h2>购买按钮生成</h2>
@@ -817,6 +903,7 @@
     <button id="canvasTabClose" type="button" role="menuitem">关闭标签页</button>
   </div>
 
-  <script src="./app.js?v=20261209-multi-image-size"></script>
+  <script src="./app.js?v=20261209-collage"></script>
+  <script src="./collage.js?v=20261209-collage"></script>
 </body>
 </html>

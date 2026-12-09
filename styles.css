@@ -3696,3 +3696,113 @@ button.danger:disabled {
   .distribution-task-list { max-height: 360px; overflow: auto; }
   .distribution-export-options { grid-template-columns: 1fr; }
 }
+
+/* —— 拼贴墙 ——
+   复用高级编辑的画布区（棋盘格底）和右侧参数面板外观，这里只定两栏布局和素材缩略图。 */
+.collage-box {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 0 var(--page-gap);
+  height: calc(100vh - 97px);
+}
+.collage-box > .collage-stage {
+  grid-column: 1;
+  grid-row: 1;
+  padding: 40px;
+}
+.collage-stage.is-gray-preview {
+  background: #eef0f4;
+}
+.collage-stage canvas {
+  /* 拼贴墙没有画布标签栏，预览可以比高级编辑多占一些高度。 */
+  max-height: calc(100vh - 220px);
+  cursor: grab;
+}
+.collage-stage canvas.is-dragging {
+  cursor: grabbing;
+}
+.collage-box > .collage-inspector {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  width: 260px;
+}
+.collage-box > .annotation-status {
+  grid-row: 2;
+}
+.collage-section {
+  padding: 6px 0 4px;
+  border-bottom: 1px solid #eef1f5;
+}
+.collage-section h3 {
+  margin: 4px 3px 2px;
+  font-size: 13px;
+}
+.collage-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.collage-section-head .muted {
+  font-size: 12px;
+}
+.collage-section select {
+  width: 100%;
+}
+.collage-thumbs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 6px 3px;
+}
+.collage-thumbs:empty {
+  display: none;
+}
+.collage-thumb {
+  position: relative;
+  aspect-ratio: 1;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  background: #f7f8fa;
+}
+.collage-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+.collage-thumb-remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(16, 24, 40, .6);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1;
+  opacity: 0;
+}
+.collage-thumb:hover .collage-thumb-remove,
+.collage-thumb-remove:focus-visible {
+  opacity: 1;
+}
+.collage-actions {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  padding: 4px 3px 6px;
+}
+@media (max-width: 900px) {
+  .collage-box { display: flex; flex-direction: column; height: auto; gap: 10px; }
+  .collage-box > .collage-inspector { width: 100%; }
+  .collage-box > .collage-stage { min-height: 360px; }
+}

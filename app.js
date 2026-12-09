@@ -1262,6 +1262,7 @@ function showTab(id) {
   if ($("#imageEditorTopbarZoom")) $("#imageEditorTopbarZoom").hidden = id !== "imageEditor";
   if ($("#bgExportButton")) $("#bgExportButton").hidden = id !== "bg";
   if ($("#imageEditorExport")) $("#imageEditorExport").hidden = id !== "imageEditor";
+  if ($("#collageExport")) $("#collageExport").hidden = id !== "collage";
   if (id === "bg") requestAnimationFrame(syncBgMaterialColumnWidth);
   if (id === "imageEditor") scheduleImageEditorInspectorAlign();
   if (id === "distribution") scheduleDistributionScrollAnchors();
@@ -6509,6 +6510,20 @@ function drawImageEditorSelection(ctx) {
   ctx.restore();
 }
 
+// 透明度过渡用 smoothstep（S 形曲线）：两端慢、中间快，没有线性渐变在起止处的明显折痕。
+// alphaAt(t) 给出 0～1 位置上的线性进度，这里统一套曲线后按密集色标写入渐变。
+function easeAlpha(value) {
+  const t = Math.min(1, Math.max(0, value));
+  return t * t * (3 - 2 * t);
+}
+
+function addEasedAlphaStops(gradient, alphaAt = t => t, steps = 48) {
+  for (let i = 0; i <= steps; i += 1) {
+    const t = i / steps;
+    gradient.addColorStop(t, `rgba(0,0,0,${easeAlpha(alphaAt(t)).toFixed(4)})`);
+  }
+}
+
 function drawImageEditorGradient(ctx, width, height, gradient = imageEditorState.gradient) {
   if (!gradient) return;
   const dx = gradient.end.x - gradient.start.x;
@@ -6517,8 +6532,7 @@ function drawImageEditorGradient(ctx, width, height, gradient = imageEditorState
   ctx.save();
   ctx.globalCompositeOperation = "destination-in";
   const mask = ctx.createLinearGradient(gradient.start.x, gradient.start.y, gradient.end.x, gradient.end.y);
-  mask.addColorStop(0, "rgba(0,0,0,0)");
-  mask.addColorStop(1, "rgba(0,0,0,1)");
+  addEasedAlphaStops(mask);
   ctx.fillStyle = mask;
   ctx.fillRect(0, 0, width, height);
   ctx.restore();
@@ -14193,6 +14207,14 @@ function bind() {
   $("#annotationStage").addEventListener("gesturechange", annotationGestureChange, { passive: false });
   $("#annotationStage").onkeydown = annotationKeyDown;
   document.addEventListener("paste", event => {
+    if (typeof collageIsActive === "function" && collageIsActive()) {
+      const files = Array.from(event.clipboardData?.files || []).filter(file => file.type.startsWith("image/"));
+      if (files.length) {
+        event.preventDefault();
+        addCollageFiles(files);
+      }
+      return;
+    }
     // 剪贴板里没有图片文件时，粘贴内部复制的标注；有图片则照旧导入图片。
     importClipboardImageIntoActiveModule(event)
       .then(handled => {
@@ -14218,6 +14240,10 @@ function bind() {
   document.addEventListener("drop", event => {
     if (!draggingFiles(event)) return;
     event.preventDefault();
+    if (typeof collageIsActive === "function" && collageIsActive()) {
+      addCollageFiles(event.dataTransfer?.files);
+      return;
+    }
     if (!activeImageModuleId()) showTab("bg");
     const moduleId = activeImageModuleId();
     const files = Array.from(event.dataTransfer?.files || [])
