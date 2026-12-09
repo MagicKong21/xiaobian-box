@@ -43,7 +43,6 @@ const SYSTEM_CORNER_RADIUS = 32;
 const CONTINUOUS_CORNER_EXPONENT = 4;
 const CONTINUOUS_CORNER_EXTENT = 1.52866483;
 const BLUE_BG_ASSET_URL = "./assets/lizhi-blue-wallpaper.png";
-const BLUE_BG_MAX_LAYERS = 5;
 const BLUE_BG_HANDLE_SIZE = 28;
 const LIZHI_DEFAULT_COLOR = "#8CC6FF";
 const BG_DEFAULT_COLOR = "#3FB9FF";
@@ -2812,7 +2811,7 @@ async function selectUnifiedBgMaterial(index, additive = false) {
   const material = bgMaterials[index];
   if (!material) return;
   let layer = blueBgState.layers.find(item => item.materialIndex === index);
-  if (!layer && blueBgState.layers.length < BLUE_BG_MAX_LAYERS) {
+  if (!layer) {
     await addBlueBgFiles([material.file]);
     layer = blueBgState.layers.find(item => item.materialIndex === index);
     syncBlueBgLayersToMaterialOrder();
@@ -3651,9 +3650,7 @@ async function addBlueBgFiles(fileList, reset = false) {
     bgAnnotationState.nextNumber = 1;
     bgAnnotationState.numberSize = ANNOTATION_NUMBER_SIZE;
   }
-  const available = BLUE_BG_MAX_LAYERS - blueBgState.layers.length;
-  const accepted = files.slice(0, Math.max(0, available));
-  for (const file of accepted) {
+  for (const file of files) {
     const { image, fileName } = await loadBlueBgFile(file);
     // 拖拽、粘贴等入口可能绕过首图预览流程。首张图进入统一画布时，
     // 在计算 fit 之前先建立默认画布比例，后续不同比例图片只增加图层，
@@ -3702,20 +3699,13 @@ async function addBlueBgFiles(fileList, reset = false) {
     blueBgState.selectedId = layer.id;
     blueBgState.selectedIds = [];
   }
-  if (accepted.length) {
-    blueBgState.toolMode = "move";
-    setBgInspectorMode("effects");
-  }
+  blueBgState.toolMode = "move";
+  setBgInspectorMode("effects");
   updateBlueBgControls();
   renderBlueBgCanvas();
   syncActiveBgTabTitle();
   pushBgHistory();
-  const ignored = files.length - accepted.length;
-  blueBgStatus(
-    ignored > 0
-      ? `最多支持 ${BLUE_BG_MAX_LAYERS} 张图片，已忽略 ${ignored} 张。`
-      : `已放入 ${blueBgState.layers.length} 张图片。拖动调整位置，拖动四角调整大小。`
-  );
+  blueBgStatus(`已放入 ${blueBgState.layers.length} 张图片。拖动调整位置，拖动四角调整大小。`);
 }
 
 async function startBlueBgPreview(files) {
@@ -5682,8 +5672,6 @@ async function importBgFiles(fileList) {
     // 蓝底统一画布模式：素材库全局共享，导入的图片只加入当前标签页画布，
     // 绝不整体重置素材库或其他标签页。
     if (!currentBgTab()) createBgTab();
-    const available = BLUE_BG_MAX_LAYERS - blueBgState.layers.length;
-    const accepted = files.slice(0, Math.max(0, available));
     bgMaterials.push(...files.map(file => ({
       file,
       stackOrder: bgMaterialStackSequence++,
@@ -5691,7 +5679,7 @@ async function importBgFiles(fileList) {
       scale: 90,
       shadow: true,
       round: true,
-      unused: !accepted.includes(file),
+      unused: false,
       cornerRadius: SYSTEM_CORNER_RADIUS,
       cornerAuto: true,
       corners: "1111",
@@ -5712,13 +5700,7 @@ async function importBgFiles(fileList) {
       blueBgState,
       { preserveCanvasSize }
     );
-    if (accepted.length) {
-      await addBlueBgFiles(accepted);
-    } else {
-      blueBgStatus(
-        `当前画布最多支持 ${BLUE_BG_MAX_LAYERS} 张图片，新导入的 ${files.length} 张已存入素材库。`
-      );
-    }
+    await addBlueBgFiles(files);
     renderBgMaterialList();
     updateBgExportState();
     return;
@@ -5904,11 +5886,6 @@ function renderBgMaterialList() {
     }
     wrap.appendChild(card);
   });
-  const importButton = $("#bgImportButton");
-  importButton.disabled = blueBgState.layers.length >= BLUE_BG_MAX_LAYERS;
-  importButton.title = importButton.disabled
-    ? `最多可导入 ${BLUE_BG_MAX_LAYERS} 张图片`
-    : "导入图片 (I / Ctrl/⌘ V)";
   if (scroller) scroller.scrollTop = scrollTop;
 }
 
