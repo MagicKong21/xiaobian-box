@@ -1263,6 +1263,8 @@ function showTab(id) {
   if ($("#bgExportButton")) $("#bgExportButton").hidden = id !== "bg";
   if ($("#imageEditorExport")) $("#imageEditorExport").hidden = id !== "imageEditor";
   if ($("#collageExport")) $("#collageExport").hidden = id !== "collage";
+  if ($("#framedExport")) $("#framedExport").hidden = id !== "framed";
+  if (id === "framed" && typeof framedSetWallpaper === "function" && !framedState.wallpaper) framedSetWallpaper();
   if (id === "bg") requestAnimationFrame(syncBgMaterialColumnWidth);
   if (id === "imageEditor") scheduleImageEditorInspectorAlign();
   if (id === "distribution") scheduleDistributionScrollAnchors();
@@ -5788,6 +5790,10 @@ async function importImageFilesIntoActiveModule(files) {
 }
 
 function imageModuleStatusText(moduleId, message) {
+  if (moduleId === "framed") {
+    $("#framedStatus").textContent = message;
+    return;
+  }
   if (moduleId === "bg") {
     if ($("#bgBlueMode").checked) blueBgStatus(message);
   } else if (moduleId === "annotation") {
@@ -14207,6 +14213,10 @@ function bind() {
   $("#annotationStage").addEventListener("gesturechange", annotationGestureChange, { passive: false });
   $("#annotationStage").onkeydown = annotationKeyDown;
   document.addEventListener("paste", event => {
+    if (typeof framedIsActive === "function" && framedIsActive()) {
+      framedImportClipboard(event);
+      return;
+    }
     if (typeof collageIsActive === "function" && collageIsActive()) {
       const files = Array.from(event.clipboardData?.files || []).filter(file => file.type.startsWith("image/"));
       if (files.length) {
@@ -14240,6 +14250,12 @@ function bind() {
   document.addEventListener("drop", event => {
     if (!draggingFiles(event)) return;
     event.preventDefault();
+    if (typeof framedIsActive === "function" && framedIsActive()) {
+      const image = Array.from(event.dataTransfer?.files || []).find(file => file.type.startsWith("image/"));
+      if (image) framedLoadScreenshotFile(image);
+      else imageModuleStatusText("framed", "只支持导入图片文件。");
+      return;
+    }
     if (typeof collageIsActive === "function" && collageIsActive()) {
       addCollageFiles(event.dataTransfer?.files);
       return;

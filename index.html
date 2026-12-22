@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#ffffff">
   <title>小编盒子</title>
   <link rel="icon" type="image/png" href="./assets/xiaobian-box-dragon-logo.png">
-  <link rel="stylesheet" href="./styles.css?v=20261209-collage2">
+  <link rel="stylesheet" href="./styles.css?v=20261222-framed2">
 </head>
 <body>
   <nav class="tabs" aria-label="工具导航">
@@ -27,11 +27,13 @@
       <button data-tab="bg" class="active">美化 / 标注</button>
       <button data-tab="imageEditor">高级编辑</button>
       <button data-tab="collage">拼贴墙</button>
+      <button data-tab="framed">带框截图</button>
     </div>
     <div class="topbar-export-actions">
       <button id="bgExportButton" class="topbar-export-button" type="button" title="导出 (Ctrl/⌘ E 或 ⌘ S)" disabled><span class="tool-symbol tool-symbol-export"></span><span>导出</span></button>
       <button id="imageEditorExport" class="topbar-export-button" type="button" title="导出 (Ctrl/⌘ E)" hidden disabled><span class="tool-symbol tool-symbol-export"></span><span>导出</span></button>
       <button id="collageExport" class="topbar-export-button" type="button" title="导出透明 PNG" hidden disabled><span class="tool-symbol tool-symbol-export"></span><span>导出</span></button>
+      <button id="framedExport" class="topbar-export-button" type="button" title="导出 PNG" hidden disabled><span class="tool-symbol tool-symbol-export"></span><span>导出</span></button>
     </div>
     <button id="shutdownToolbox" class="shutdown-button" type="button" hidden>关闭</button>
   </nav>
@@ -895,6 +897,45 @@
         <pre id="shortResult" class="result"></pre>
       </div>
     </section>
+    <section id="framed" class="panel">
+      <div class="framed-workbench">
+        <div class="framed-stage">
+          <div class="framed-preview">
+            <canvas id="framedCanvas" width="2400" height="1600" aria-label="带框截图预览"></canvas>
+            <div id="framedDropHint" class="framed-drop-hint" hidden>松开鼠标，导入截图</div>
+            <div id="framedEmpty" class="annotation-placeholder"><button id="framedEmptyImport" class="canvas-empty-import" type="button">上传截图</button></div>
+          </div>
+          <div id="framedStatus" class="annotation-status muted">上传、拖入或直接粘贴一张截图</div>
+        </div>
+        <aside class="framed-inspector" aria-label="带框截图设置">
+          <section class="collage-section">
+            <h3>截图</h3>
+            <label class="framed-file-input">截图文件<input id="framedFile" type="file" accept="image/*"></label>
+            <label class="framed-check"><input id="framedTrim" type="checkbox" checked>自动裁掉截图杂边</label>
+          </section>
+          <section class="collage-section">
+            <h3>设备</h3>
+            <label class="bg-effect-control"><span class="bg-effect-control-heading"><span>设备型号</span></span><select id="framedDevice"><optgroup label="官网版"><option value="officialMacbookSilver">MacBook Pro 16 英寸 银色</option><option value="officialMacbookBlack">MacBook Pro 14 英寸 深空黑</option><option value="officialSurfacePlatinum">Surface Laptop 亮铂金</option><option value="officialSurfaceBlack">Surface Laptop 典雅黑</option><option value="officialIphone">iPhone 18 Pro</option><option value="officialGalaxy">Samsung Galaxy S26 Ultra</option></optgroup><optgroup label="重绘版"><option value="macbookSilver">MacBook Pro 银色</option><option value="macbookBlack">MacBook Pro 深空黑</option><option value="surface">Surface Laptop 13.8 英寸</option><option value="iphone">iPhone 18 Pro</option><option value="galaxy">Samsung Galaxy S25 Ultra</option></optgroup></select></label>
+            <label class="bg-effect-control"><span class="bg-effect-control-heading"><span>截图适配</span></span><select id="framedFit"><option value="contain">完整显示</option><option value="cover">铺满屏幕</option></select></label>
+            <label class="framed-check"><input id="framedShadow" type="checkbox">设备阴影</label>
+          </section>
+          <section id="framedWindowSection" class="collage-section">
+            <h3>软件窗口</h3>
+            <label class="bg-effect-control"><span class="bg-effect-control-heading"><span>窗口大小</span><strong id="framedWindowScaleValue">75%</strong></span><input id="framedWindowScale" type="range" value="75" min="30" max="96" step="1"></label>
+            <label class="bg-effect-control"><span class="bg-effect-control-heading"><span>窗口圆角</span><strong id="framedWindowRadiusValue">13</strong></span><input id="framedWindowRadius" type="range" value="13" min="0" max="30" step="1"></label>
+            <label class="framed-file-input">菜单栏软件名<input id="framedAppName" type="text" maxlength="24" placeholder="访达"></label>
+          </section>
+          <section class="collage-section">
+            <h3>桌面与背景</h3>
+            <label class="bg-effect-control"><span class="bg-effect-control-heading"><span>系统壁纸</span></span><select id="framedSystem"><option value="macosBlue">macOS 深蓝流光</option><option value="macos27">macOS 27</option><option value="macos26">macOS 26</option><option value="macos15">macOS 15</option><option value="windows11">Windows 11</option><option value="windows10">Windows 10</option><option value="windowsxp">Windows XP</option><option value="custom">自定义壁纸</option></select></label>
+            <label id="framedCustomWallpaperLabel" class="framed-file-input" hidden>自定义壁纸<input id="framedCustomWallpaper" type="file" accept="image/*"></label>
+            <label class="bg-effect-control"><span class="bg-effect-control-heading"><span>画面背景</span></span><select id="framedBackdrop"><option value="starry">星空蓝</option><option value="transparent" selected>透明</option><option value="color">纯色</option></select></label>
+            <label id="framedBackdropColorLabel" class="framed-file-input" hidden>背景颜色<input id="framedBackdropColor" type="color" value="#e8eef8"></label>
+          </section>
+          <p class="image-editor-inspector-note">上传、拖入或直接粘贴软件截图。需要透明底时，把「画面背景」改成「透明」再导出。</p>
+        </aside>
+      </div>
+    </section>
   </main>
 
   <div class="tool-version"><img src="./assets/xiaobian-box-dragon-logo.png" alt="" aria-hidden="true">小编盒子</div>
@@ -905,5 +946,6 @@
 
   <script src="./app.js?v=20261209-collage"></script>
   <script src="./collage.js?v=20261209-collage"></script>
+  <script src="./framed.js?v=20261222-official9"></script>
 </body>
 </html>

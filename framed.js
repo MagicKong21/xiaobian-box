@@ -1,0 +1,945 @@
+// 带框截图：设备框分「官网版」（官网产品图抠出）和「重绘版」（矢量绘制）。
+// 重绘版 MacBook 的尺寸单位是「1 倍设计像素」，坐标原点在底座左缘、屏幕上盖顶部。
+const FRAMED_PIXEL_RATIO = 2;
+const framedMacGeometry = {
+  width: 1343,
+  height: 820,
+  screen: { top: 18 / 820, left: 122 / 1343, width: 1099 / 1343, height: 710 / 820 },
+};
+function framedOfficialDevice(label, kind, os, file, width, height, [x, y, screenWidth, screenHeight], radius = 8) {
+  return {
+    label: `${label}（官网版）`,
+    kind,
+    os,
+    official: true,
+    frame: `./assets/official-frames/${file}.webp?v=9`,
+    width,
+    height,
+    screen: { left: x / width, top: y / height, width: screenWidth / width, height: screenHeight / height },
+    aperture: { radius },
+  };
+}
+// 以下为重绘版。aperture 是屏幕开孔：radius 为屏幕圆角，hole 为挖孔 / 灵动岛 [x, y, 宽, 高, 圆角]，
+// 坐标以屏幕左上角为原点，单位与设备的 width / height 相同。
+const framedDevices = {
+  macbookSilver: {
+    label: "MacBook Pro 银色",
+    kind: "laptop",
+    os: "macos",
+    finish: "silver",
+    ...framedMacGeometry,
+  },
+  macbookBlack: {
+    label: "MacBook Pro 深空黑",
+    kind: "laptop",
+    os: "macos",
+    finish: "black",
+    ...framedMacGeometry,
+  },
+  surface: {
+    label: "Surface Laptop 13.8 英寸",
+    kind: "laptop",
+    os: "windows",
+    frame: "./assets/device-frames/surface-laptop-14.svg",
+    width: 931.95,
+    height: 581.78,
+    screen: { top: 0.03245213, left: 0.08590590, width: 0.82819894, height: 0.88445804 },
+    aperture: { radius: 15.1 },
+  },
+  iphone: {
+    label: "iPhone 18 Pro",
+    kind: "phone",
+    frame: "./assets/device-frames/iphone-18-pro.svg",
+    width: 719,
+    height: 1500,
+    screen: { top: 0.0176, left: 0.03671766, width: 0.92586926, height: 0.96486667 },
+    aperture: { radius: 84, hole: [254.5, 23.15, 156.6, 60.7, 30.35] },
+  },
+  galaxy: {
+    label: "Samsung Galaxy S25 Ultra",
+    kind: "phone",
+    frame: "./assets/device-frames/galaxy-s25-ultra.svg",
+    width: 776,
+    height: 1628,
+    screen: { top: 0.01423034, left: 0.02963918, width: 0.94072036, height: 0.97153870 },
+    aperture: { radius: 31, hole: [352, 13, 26, 26, 13] },
+  },
+  // 官网版：边框图的屏幕位置是透明孔，屏幕内容垫在下面。screenRect 单位是边框图像素。
+  // 末尾的圆角只用来裁垫底内容，须比屏幕孔的圆角小；MacBook 屏幕下方两角是直角，所以是 0。
+  officialMacbookSilver: framedOfficialDevice("MacBook Pro 16 英寸 银色", "laptop", "macos", "macbook-pro-silver", 2816, 1720, [253.5, 34.4, 2309, 1492.6], [16, 16, 0, 0]),
+  officialMacbookBlack: framedOfficialDevice("MacBook Pro 14 英寸 深空黑", "laptop", "macos", "macbook-pro-black", 2530, 1529, [260.5, 39.2, 2009, 1304.8], [12, 12, 0, 0]),
+  officialSurfacePlatinum: framedOfficialDevice("Surface Laptop 亮铂金", "laptop", "windows", "surface-laptop-platinum", 1252, 1075, [112, 28, 1028, 685.3]),
+  officialSurfaceBlack: framedOfficialDevice("Surface Laptop 典雅黑", "laptop", "windows", "surface-laptop-black", 1564, 1344, [138, 34.5, 1288, 859.5]),
+  officialIphone: framedOfficialDevice("iPhone 18 Pro", "phone", "", "iphone-18-pro-black", 858, 1756, [39.2, 30.8, 780.3, 1694.9], 90),
+  officialGalaxy: framedOfficialDevice("Samsung Galaxy S26 Ultra", "phone", "", "galaxy-s26-ultra", 845, 1764, [26.5, 26.5, 787, 1707.5], 50),
+};
+const framedFinishes = {
+  silver: {
+    edge: ["#d5d7da", "#8b8e93", "#75787d"],
+    deck: [[0, "#f1f2f3"], [.05, "#d3d4d6"], [.45, "#c3c4c7"], [.72, "#aeb0b3"], [.9, "#8d8f93"], [1, "#5f6165"]],
+    cheek: "rgba(52, 55, 62, .55)",
+    shine: "rgba(255, 255, 255, .75)",
+    recess: ["#8f9195", "#eeeff0", "#fafafa"],
+  },
+  black: {
+    edge: ["#77787c", "#3c3d40", "#2b2c2e"],
+    deck: [[0, "#77787b"], [.05, "#4b4c4f"], [.45, "#3f4042"], [.72, "#333436"], [.9, "#232425"], [1, "#101011"]],
+    cheek: "rgba(0, 0, 0, .55)",
+    shine: "rgba(255, 255, 255, .22)",
+    recess: ["#1c1d1e", "#58595c", "#67686b"],
+  },
+};
+// null 表示分隔线；running 表示图标下方有运行指示点。
+const framedDockItems = [
+  { icon: "finder", running: true },
+  { icon: "apps" },
+  { icon: "safari", running: true },
+  { icon: "messages" },
+  { icon: "mail" },
+  { icon: "maps" },
+  { icon: "photos" },
+  { icon: "reminders" },
+  { icon: "notes" },
+  { icon: "music" },
+  { icon: "settings" },
+  null,
+  { icon: "downloads" },
+  { icon: "trash" },
+];
+const framedWallpapers = {
+  macosBlue: "./assets/wallpapers/blue-flow.jpg",
+  macos27: "./assets/wallpapers/macos-27-golden-gate.jpg",
+  macos26: "./assets/wallpapers/macos-26-tahoe.jpg",
+  macos15: "./assets/wallpapers/macos-15-sequoia.webp",
+  windows11: "./assets/wallpapers/windows-11.jpg",
+  windows10: "./assets/wallpapers/windows-10.jpg",
+};
+const FRAMED_APPLE_PATH = "M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701";
+const FRAMED_FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif';
+const framedState = {
+  shot: null,
+  shotUrl: "",
+  shotCrops: null,
+  wallpaper: null,
+  customWallpaper: null,
+  dragDepth: 0,
+  renderToken: 0,
+  renderFrame: 0,
+  wallpaperToken: 0,
+  assetCache: new Map(),
+  wallpaperCache: new Map(),
+  dockIcons: null,
+};
+
+const framedLoadImage = source => new Promise((resolve, reject) => {
+  const image = new Image();
+  image.onload = () => resolve(image);
+  image.onerror = reject;
+  image.src = source;
+});
+
+function framedCreateCanvas(width, height) {
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width));
+  canvas.height = Math.max(1, Math.round(height));
+  const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  return { canvas, ctx };
+}
+
+function framedCreateXpWallpaper() {
+  const { canvas, ctx } = framedCreateCanvas(1200, 800);
+  const sky = ctx.createLinearGradient(0, 0, 0, 800);
+  sky.addColorStop(0, "#3d91d6");
+  sky.addColorStop(.56, "#a9dcf0");
+  sky.addColorStop(.57, "#5aa64c");
+  sky.addColorStop(1, "#17652d");
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, 1200, 800);
+  return canvas;
+}
+
+async function framedWallpaper(key) {
+  if (key === "custom") return framedState.customWallpaper;
+  if (key === "windowsxp") return framedCreateXpWallpaper();
+  return framedLoadImage(framedWallpapers[key]);
+}
+
+function framedDrawImage(ctx, image, x, y, width, height, fit) {
+  const imageWidth = image.naturalWidth || image.width;
+  const imageHeight = image.naturalHeight || image.height;
+  const scale = fit === "cover"
+    ? Math.max(width / imageWidth, height / imageHeight)
+    : Math.min(width / imageWidth, height / imageHeight);
+  const drawWidth = imageWidth * scale;
+  const drawHeight = imageHeight * scale;
+  ctx.drawImage(
+    image,
+    x + (width - drawWidth) / 2,
+    y + (height - drawHeight) / 2,
+    drawWidth,
+    drawHeight
+  );
+}
+
+function framedRoundRect(ctx, x, y, width, height, radius) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, width, height, radius);
+}
+
+function framedGradient(ctx, x0, y0, x1, y1, stops) {
+  const gradient = ctx.createLinearGradient(x0, y0, x1, y1);
+  stops.forEach(([offset, color]) => gradient.addColorStop(offset, color));
+  return gradient;
+}
+
+// ---------- 截图预处理 ----------
+
+// 返回两种裁切范围：full 只去掉四周透明区域（macOS 窗口截图自带的阴影），
+// clean 会再去掉截图时不小心带进来的细窄杂边。
+function framedMeasureShot(image) {
+  const width = image.naturalWidth;
+  const height = image.naturalHeight;
+  const full = { x: 0, y: 0, width, height };
+  const { canvas, ctx } = framedCreateCanvas(width, height);
+  ctx.drawImage(image, 0, 0);
+  const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+
+  let left = width;
+  let top = height;
+  let right = -1;
+  let bottom = -1;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (data[(y * width + x) * 4 + 3] < 250) continue;
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      bottom = y;
+    }
+  }
+  if (right > left && bottom > top) {
+    Object.assign(full, { x: left, y: top, width: right - left + 1, height: bottom - top + 1 });
+  }
+
+  // 靠近边缘的几个像素里，如果存在一条几乎贯穿整边的明显分界线，就裁到分界线内侧。
+  const trimSide = (length, depth, offsetAt) => {
+    const limit = Math.min(12, Math.max(3, Math.round(depth * .01)));
+    const start = Math.floor(length * .06);
+    const end = Math.ceil(length * .94);
+    let trim = 0;
+    for (let inset = 0; inset < limit && inset + 2 < depth; inset += 1) {
+      let hits = 0;
+      for (let i = start; i < end; i += 1) {
+        const a = offsetAt(i, inset);
+        const b = offsetAt(i, inset + 2);
+        const difference = Math.abs(data[a] - data[b])
+          + Math.abs(data[a + 1] - data[b + 1])
+          + Math.abs(data[a + 2] - data[b + 2]);
+        if (difference > 90) hits += 1;
+      }
+      if (hits > (end - start) * .85) trim = inset + 2;
+    }
+    return trim;
+  };
+  const at = (x, y) => (y * width + x) * 4;
+  const lastX = full.x + full.width - 1;
+  const lastY = full.y + full.height - 1;
+  const trimLeft = trimSide(full.height, full.width, (i, inset) => at(full.x + inset, full.y + i));
+  const trimRight = trimSide(full.height, full.width, (i, inset) => at(lastX - inset, full.y + i));
+  const trimTop = trimSide(full.width, full.height, (i, inset) => at(full.x + i, full.y + inset));
+  const trimBottom = trimSide(full.width, full.height, (i, inset) => at(full.x + i, lastY - inset));
+  return {
+    full,
+    clean: {
+      x: full.x + trimLeft,
+      y: full.y + trimTop,
+      width: Math.max(1, full.width - trimLeft - trimRight),
+      height: Math.max(1, full.height - trimTop - trimBottom),
+    },
+  };
+}
+
+// ---------- 桌面界面 ----------
+
+function framedDrawMenubar(ctx, width, unit, appName) {
+  const height = 25 * unit;
+  // 按壁纸顶部的明暗决定文字用白色还是黑色，与 macOS 行为一致。
+  const sample = framedCreateCanvas(1, 1);
+  sample.ctx.drawImage(ctx.canvas, 0, 0, ctx.canvas.width, height, 0, 0, 1, 1);
+  const [r, g, b] = sample.ctx.getImageData(0, 0, 1, 1).data;
+  const isLight = (r * .299 + g * .587 + b * .114) > 178;
+  const ink = isLight ? "rgba(0, 0, 0, .86)" : "#fff";
+
+  ctx.save();
+  ctx.fillStyle = isLight ? "rgba(255, 255, 255, .2)" : "rgba(0, 0, 0, .16)";
+  ctx.fillRect(0, 0, width, height);
+  ctx.scale(unit, unit);
+  const middle = 12.5;
+  const logicalWidth = width / unit;
+  ctx.fillStyle = ink;
+  ctx.strokeStyle = ink;
+  ctx.textBaseline = "middle";
+
+  ctx.save();
+  ctx.translate(9, middle - 5.6);
+  ctx.scale(.44, .44);
+  ctx.fill(new Path2D(FRAMED_APPLE_PATH));
+  ctx.restore();
+
+  // 刘海左侧放不下的菜单项直接不画，避免钻到刘海底下。
+  const menuLimit = logicalWidth / 2 - 70;
+  let x = 30;
+  [appName, "文件", "编辑", "显示", "窗口", "帮助"].forEach((label, index) => {
+    ctx.font = `${index ? 500 : 700} 9px ${FRAMED_FONT}`;
+    const labelWidth = ctx.measureText(label).width;
+    if (x + labelWidth > menuLimit) return;
+    ctx.fillText(label, x, middle + .3);
+    x += labelWidth + 13;
+  });
+
+  ctx.font = `500 9px ${FRAMED_FONT}`;
+  ctx.textAlign = "right";
+  const clock = "6月5日 周一  9:41";
+  ctx.fillText(clock, logicalWidth - 14, middle + .3);
+  let iconX = logicalWidth - 14 - ctx.measureText(clock).width - 18;
+
+  // 控制中心
+  ctx.lineWidth = .9;
+  framedRoundRect(ctx, iconX - 4.2, middle - 4.1, 8.4, 3.6, 1.8);
+  ctx.fill();
+  framedRoundRect(ctx, iconX - 3.8, middle + .9, 7.6, 3, 1.5);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(iconX - 2.2, middle + 2.4, 1.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.save();
+  ctx.fillStyle = isLight ? "#fff" : "#1c3a78";
+  ctx.beginPath();
+  ctx.arc(iconX + 2.4, middle - 2.3, 1.1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  // 搜索
+  iconX -= 22;
+  ctx.lineWidth = 1.15;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.arc(iconX - .8, middle - .8, 3, 0, Math.PI * 2);
+  ctx.moveTo(iconX + 1.5, middle + 1.5);
+  ctx.lineTo(iconX + 3.8, middle + 3.8);
+  ctx.stroke();
+  // Wi-Fi
+  iconX -= 22;
+  ctx.lineCap = "butt";
+  ctx.lineWidth = 1.35;
+  [7.4, 4.9].forEach(radius => {
+    ctx.beginPath();
+    ctx.arc(iconX, middle + 3.6, radius, Math.PI * 1.25, Math.PI * 1.75);
+    ctx.stroke();
+  });
+  ctx.beginPath();
+  ctx.moveTo(iconX, middle + 3.8);
+  ctx.arc(iconX, middle + 3.8, 2.9, Math.PI * 1.25, Math.PI * 1.75);
+  ctx.closePath();
+  ctx.fill();
+  // 电池
+  iconX -= 24;
+  ctx.lineWidth = .8;
+  framedRoundRect(ctx, iconX - 7, middle - 3.6, 13.4, 7.2, 2.2);
+  ctx.stroke();
+  framedRoundRect(ctx, iconX - 5.7, middle - 2.3, 10.8, 4.6, 1.2);
+  ctx.fill();
+  framedRoundRect(ctx, iconX + 7.1, middle - 1.2, 1.1, 2.4, .5);
+  ctx.fill();
+  ctx.restore();
+}
+
+function framedDrawDock(ctx, width, height, unit, icons) {
+  const pitch = 33 * unit;
+  const separator = 13 * unit;
+  const padding = 5 * unit;
+  const dockHeight = 41 * unit;
+  const dockWidth = padding * 2 + framedDockItems.reduce((sum, item) => sum + (item ? pitch : separator), 0);
+  const x = (width - dockWidth) / 2;
+  const y = height - dockHeight - 3 * unit;
+  const radius = 11 * unit;
+
+  // 毛玻璃：把 Dock 背后的画面缩到很小再放大，各浏览器表现一致，不依赖 ctx.filter。
+  const blurStep = 14 * unit;
+  const small = framedCreateCanvas(dockWidth / blurStep, dockHeight / blurStep);
+  small.ctx.drawImage(ctx.canvas, x, y, dockWidth, dockHeight, 0, 0, small.canvas.width, small.canvas.height);
+  ctx.save();
+  ctx.shadowColor = "rgba(0, 0, 0, .22)";
+  ctx.shadowBlur = 10 * unit;
+  ctx.fillStyle = "#456";
+  framedRoundRect(ctx, x, y, dockWidth, dockHeight, radius);
+  ctx.fill();
+  ctx.restore();
+  ctx.save();
+  framedRoundRect(ctx, x, y, dockWidth, dockHeight, radius);
+  ctx.clip();
+  ctx.drawImage(small.canvas, x, y, dockWidth, dockHeight);
+  ctx.fillStyle = "rgba(255, 255, 255, .3)";
+  ctx.fillRect(x, y, dockWidth, dockHeight);
+  ctx.restore();
+  ctx.save();
+  ctx.lineWidth = .7 * unit;
+  ctx.strokeStyle = "rgba(255, 255, 255, .34)";
+  framedRoundRect(ctx, x, y, dockWidth, dockHeight, radius);
+  ctx.stroke();
+
+  let itemX = x + padding;
+  const iconSize = 32 * unit;
+  framedDockItems.forEach(item => {
+    if (!item) {
+      ctx.fillStyle = "rgba(255, 255, 255, .38)";
+      ctx.fillRect(itemX + separator / 2 - .4 * unit, y + 8 * unit, .8 * unit, dockHeight - 16 * unit);
+      itemX += separator;
+      return;
+    }
+    const icon = icons?.[item.icon];
+    if (icon) ctx.drawImage(icon, itemX + (pitch - iconSize) / 2, y + (dockHeight - iconSize) / 2 - .5 * unit, iconSize, iconSize);
+    if (item.running) {
+      ctx.fillStyle = "rgba(0, 0, 0, .75)";
+      ctx.beginPath();
+      ctx.arc(itemX + pitch / 2, y + dockHeight - 2.6 * unit, 1.1 * unit, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    itemX += pitch;
+  });
+  ctx.restore();
+}
+
+function framedDrawTaskbar(ctx, width, height, system) {
+  const taskHeight = height * .068;
+  const taskY = height - taskHeight;
+  ctx.save();
+  if (system === "windowsxp") {
+    ctx.fillStyle = "#245edb";
+    ctx.fillRect(0, taskY, width, taskHeight);
+    ctx.fillStyle = "#3c9b35";
+    framedRoundRect(ctx, 0, taskY, taskHeight * 2.65, taskHeight, taskHeight * .45);
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.font = `italic 700 ${Math.max(13, Math.round(taskHeight * .5))}px sans-serif`;
+    ctx.textBaseline = "middle";
+    ctx.fillText("start", taskHeight * .42, taskY + taskHeight / 2);
+    ctx.fillStyle = "#168de2";
+    ctx.fillRect(width - taskHeight * 2.8, taskY, taskHeight * 2.8, taskHeight);
+    ctx.fillStyle = "#fff";
+    ctx.font = `500 ${Math.max(11, Math.round(taskHeight * .4))}px sans-serif`;
+    ctx.fillText("9:41", width - taskHeight * 2.45, taskY + taskHeight / 2);
+    ctx.restore();
+    return;
+  }
+
+  // 任务栏内部按 48 高的坐标绘制，与 Windows 实际尺寸对应。
+  const is11 = system === "windows11";
+  const unit = taskHeight / 48;
+  const logicalWidth = width / unit;
+  ctx.translate(0, taskY);
+  ctx.scale(unit, unit);
+  ctx.fillStyle = is11 ? "rgba(238, 243, 250, .88)" : "rgba(16, 18, 24, .9)";
+  ctx.fillRect(0, 0, logicalWidth, 48);
+  const ink = is11 ? "#1b1b1b" : "#fff";
+  let x = is11 ? logicalWidth / 2 - 66 : 24;
+  // 开始
+  ctx.fillStyle = is11 ? "#0a6fd6" : "#fff";
+  [[-10, 14], [.8, 14], [-10, 24.8], [.8, 24.8]].forEach(([dx, y]) => ctx.fillRect(x + dx, y, 9.4, 9.4));
+  // 搜索
+  x += 44;
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 2;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.arc(x - 1.5, 22.5, 7, 0, Math.PI * 2);
+  ctx.moveTo(x + 3.8, 27.8);
+  ctx.lineTo(x + 9, 33);
+  ctx.stroke();
+  // 任务视图
+  x += 44;
+  ctx.fillStyle = is11 ? "#8b939e" : "rgba(255, 255, 255, .55)";
+  framedRoundRect(ctx, x - 4, 14, 14, 14, 2);
+  ctx.fill();
+  ctx.fillStyle = is11 ? "#30343a" : "#fff";
+  framedRoundRect(ctx, x - 10, 20, 14, 14, 2);
+  ctx.fill();
+  // 文件资源管理器
+  x += 44;
+  ctx.fillStyle = "#e3a21a";
+  framedRoundRect(ctx, x - 12, 13, 12, 8, 2);
+  ctx.fill();
+  ctx.fillStyle = framedGradient(ctx, 0, 16, 0, 35, [[0, "#ffe08a"], [1, "#f7bd3a"]]);
+  framedRoundRect(ctx, x - 12, 16, 24, 19, 2.5);
+  ctx.fill();
+  ctx.fillStyle = "#2f8de4";
+  framedRoundRect(ctx, x - 6, 28, 12, 7, [2, 2, 0, 0]);
+  ctx.fill();
+  // 时间
+  ctx.fillStyle = ink;
+  ctx.font = '400 12px "Segoe UI", -apple-system, BlinkMacSystemFont, "Microsoft YaHei", sans-serif';
+  ctx.textAlign = "right";
+  ctx.textBaseline = "middle";
+  ctx.fillText("9:41", logicalWidth - 16, 16);
+  ctx.fillText("2026/6/5", logicalWidth - 16, 33);
+  ctx.restore();
+}
+
+// ---------- 屏幕内容 ----------
+
+function framedDrawScreenshotWindow(ctx, shot, crop, x, y, width, height, radius, unit) {
+  // 先把圆角窗口单独画好，再整体投影，这样带透明圆角的截图也不会露出白底。
+  const layer = framedCreateCanvas(width, height);
+  framedRoundRect(layer.ctx, 0, 0, layer.canvas.width, layer.canvas.height, radius);
+  layer.ctx.clip();
+  layer.ctx.drawImage(shot, crop.x, crop.y, crop.width, crop.height, 0, 0, layer.canvas.width, layer.canvas.height);
+
+  const left = Math.round(x);
+  const top = Math.round(y);
+  ctx.save();
+  ctx.shadowColor = "rgba(0, 6, 30, .42)";
+  ctx.shadowBlur = 34 * unit;
+  ctx.shadowOffsetY = 12 * unit;
+  ctx.drawImage(layer.canvas, left, top);
+  ctx.shadowColor = "rgba(0, 0, 0, .3)";
+  ctx.shadowBlur = 2 * unit;
+  ctx.shadowOffsetY = 0;
+  ctx.drawImage(layer.canvas, left, top);
+  ctx.restore();
+}
+
+function framedDrawLaptopScreen(ctx, width, height, options) {
+  const { shot, crop, wallpaper, fit, system } = options;
+  if (fit === "cover") {
+    // 铺满屏幕时，截图本身就是整个桌面，不再叠加菜单栏和 Dock。
+    const scale = Math.max(width / crop.width, height / crop.height);
+    const sourceWidth = width / scale;
+    const sourceHeight = height / scale;
+    ctx.drawImage(
+      shot,
+      crop.x + (crop.width - sourceWidth) / 2,
+      crop.y + (crop.height - sourceHeight) / 2,
+      sourceWidth,
+      sourceHeight,
+      0, 0, width, height
+    );
+    return;
+  }
+
+  const unit = width / 1099;
+  if (wallpaper) framedDrawImage(ctx, wallpaper, 0, 0, width, height, "cover");
+  else {
+    ctx.fillStyle = "#16357f";
+    ctx.fillRect(0, 0, width, height);
+  }
+  const isWindows = system.startsWith("windows");
+  const areaTop = isWindows ? 14 * unit : 35 * unit;
+  const areaBottom = height - (isWindows ? height * .068 + 14 * unit : 54 * unit);
+  const scale = Math.min(width * options.windowScale / crop.width, (areaBottom - areaTop) / crop.height);
+  const windowWidth = crop.width * scale;
+  const windowHeight = crop.height * scale;
+  // 默认在整块屏幕居中；窗口太高时才让位给菜单栏和 Dock。
+  const windowY = Math.min(Math.max((height - windowHeight) / 2, areaTop), areaBottom - windowHeight);
+
+  if (isWindows) framedDrawTaskbar(ctx, width, height, system);
+  else {
+    framedDrawMenubar(ctx, width, unit, options.appName);
+    framedDrawDock(ctx, width, height, unit, options.dockIcons);
+  }
+  framedDrawScreenshotWindow(
+    ctx, shot, crop,
+    (width - windowWidth) / 2, windowY, windowWidth, windowHeight,
+    options.windowRadius * unit, unit
+  );
+}
+
+function framedDrawPhoneScreen(ctx, width, height, { shot, crop, wallpaper, fit }) {
+  if (wallpaper) framedDrawImage(ctx, wallpaper, 0, 0, width, height, "cover");
+  const scale = Math[fit === "cover" ? "max" : "min"](width / crop.width, height / crop.height);
+  const drawWidth = crop.width * scale;
+  const drawHeight = crop.height * scale;
+  ctx.drawImage(
+    shot, crop.x, crop.y, crop.width, crop.height,
+    (width - drawWidth) / 2, (height - drawHeight) / 2, drawWidth, drawHeight
+  );
+}
+
+// ---------- MacBook 机身 ----------
+
+function framedDrawMacbook(ctx, screenCanvas, finishName) {
+  const finish = framedFinishes[finishName];
+  const lid = { x: 105, y: 0, width: 1133, height: 768 };
+  const screen = { x: 122, y: 18, width: 1099, height: 710 };
+
+  // 上盖金属边
+  ctx.fillStyle = framedGradient(ctx, 0, 0, 0, lid.height, [[0, finish.edge[0]], [.04, finish.edge[1]], [1, finish.edge[2]]]);
+  framedRoundRect(ctx, lid.x, lid.y, lid.width, lid.height, [30, 30, 5, 5]);
+  ctx.fill();
+  ctx.fillStyle = "#2a2b2d";
+  framedRoundRect(ctx, lid.x + 2.2, lid.y + 2.2, lid.width - 4.4, lid.height - 2.2, [28, 28, 4, 4]);
+  ctx.fill();
+  ctx.fillStyle = "#040405";
+  framedRoundRect(ctx, lid.x + 3.4, lid.y + 3.4, lid.width - 6.8, lid.height - 3.4, [27, 27, 3, 3]);
+  ctx.fill();
+
+  // 屏幕下方的转轴区域
+  ctx.fillStyle = framedGradient(ctx, 0, 740, 0, 768, [[0, "#2b2b2d"], [.06, "#19191a"], [.7, "#1d1d1f"], [1, "#0c0c0d"]]);
+  ctx.fillRect(lid.x + 3.4, 740, lid.width - 6.8, 28);
+
+  // 屏幕：只有上方两个角是圆角
+  ctx.save();
+  framedRoundRect(ctx, screen.x, screen.y, screen.width, screen.height, [13, 13, 0, 0]);
+  ctx.clip();
+  ctx.drawImage(screenCanvas, screen.x, screen.y, screen.width, screen.height);
+  ctx.restore();
+
+  // 刘海与摄像头
+  ctx.fillStyle = "#040405";
+  framedRoundRect(ctx, 613, screen.y - 1, 117, 21, [0, 0, 6, 6]);
+  ctx.fill();
+  const lens = ctx.createRadialGradient(671, 21.5, .2, 671.5, 22, 3.2);
+  lens.addColorStop(0, "#3d5673");
+  lens.addColorStop(.5, "#141d2b");
+  lens.addColorStop(1, "#0b0c10");
+  ctx.fillStyle = lens;
+  ctx.beginPath();
+  ctx.arc(671.5, 22, 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 脚垫
+  [68, 1202].forEach(x => {
+    ctx.fillStyle = framedGradient(ctx, x, 0, x + 73, 0, [[0, "#2a2a2c"], [.15, "#77787b"], [.5, "#3a3a3c"], [.85, "#77787b"], [1, "#2a2a2c"]]);
+    framedRoundRect(ctx, x, 808, 73, 11.5, [0, 0, 6, 6]);
+    ctx.fill();
+    ctx.fillStyle = "rgba(0, 0, 0, .5)";
+    ctx.fillRect(x, 812, 73, 2.4);
+  });
+
+  // 底座
+  const deck = new Path2D("M1.5 767H1341.5Q1343 767 1343 768.5V781C1343 803 1331 813.5 1306 813.5H37C12 813.5 0 803 0 781V768.5Q0 767 1.5 767Z");
+  ctx.fillStyle = framedGradient(ctx, 0, 767, 0, 813.5, finish.deck);
+  ctx.fill(deck);
+  ctx.save();
+  ctx.clip(deck);
+  const clear = "rgba(255, 255, 255, 0)";
+  const cheekClear = finish.cheek.replace(/[\d.]+\)$/, "0)");
+  // 两端的金属明暗：外缘暗、内侧一道高光，左右对称
+  ctx.fillStyle = framedGradient(ctx, 0, 0, 1343, 0, [
+    [0, finish.cheek], [.012, cheekClear], [.988, cheekClear], [1, finish.cheek],
+  ]);
+  ctx.fillRect(0, 767, 1343, 47);
+  ctx.fillStyle = framedGradient(ctx, 0, 0, 1343, 0, [
+    [0, clear], [.008, clear], [.02, finish.shine], [.05, clear], [.95, clear], [.98, finish.shine], [.992, clear], [1, clear],
+  ]);
+  ctx.fillRect(0, 767, 1343, 47);
+  ctx.restore();
+
+  // 开盖凹槽
+  ctx.fillStyle = framedGradient(ctx, 569, 0, 774, 0, [
+    [0, finish.recess[0]], [.06, finish.recess[1]], [.2, finish.recess[2]], [.8, finish.recess[2]], [.94, finish.recess[1]], [1, finish.recess[0]],
+  ]);
+  framedRoundRect(ctx, 569, 767, 205, 13.5, [0, 0, 11, 11]);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(0, 0, 0, .16)";
+  ctx.lineWidth = .8;
+  ctx.stroke();
+}
+
+// ---------- 画面背景 ----------
+
+function framedDrawBackdrop(ctx, width, height, type) {
+  if (type === "transparent") return;
+  if (type === "color") {
+    ctx.fillStyle = $("#framedBackdropColor").value;
+    ctx.fillRect(0, 0, width, height);
+    return;
+  }
+  ctx.fillStyle = framedGradient(ctx, 0, 0, 0, height, [
+    [0, "#050c2b"], [.16, "#0a1a5c"], [.38, "#1536ad"], [.6, "#1f5ae6"], [.8, "#4c97f8"], [.93, "#8fd2fb"], [1, "#b4effa"],
+  ]);
+  ctx.fillRect(0, 0, width, height);
+  // 固定种子，保证每次预览和导出的星点位置一致。
+  let seed = 20261222;
+  const random = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  const size = Math.max(width, height) / 1538;
+  for (let i = 0; i < 110; i += 1) {
+    const x = random() * width;
+    const depth = random();
+    const y = depth * depth * height * .6;
+    const alpha = (.12 + random() * .5) * (1 - y / (height * .62));
+    ctx.fillStyle = `rgba(190, 212, 255, ${alpha.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(x, y, (.45 + random() * 1.1) * size, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+// ---------- 合成 ----------
+
+function framedLoadDeviceFrame(device) {
+  if (!device.frame) return Promise.resolve(null);
+  if (framedState.assetCache.has(device.label)) return framedState.assetCache.get(device.label);
+  const loading = framedLoadImage(device.frame).catch(error => {
+    framedState.assetCache.delete(device.label);
+    throw error;
+  });
+  framedState.assetCache.set(device.label, loading);
+  return loading;
+}
+
+function framedLoadDockIcons() {
+  if (!framedState.dockIcons) {
+    const names = framedDockItems.filter(Boolean).map(item => item.icon);
+    framedState.dockIcons = Promise.all(names.map(name => (
+      framedLoadImage(`./assets/dock-icons/${name}.png`).then(image => [name, image])
+    ))).then(Object.fromEntries).catch(error => {
+      framedState.dockIcons = null;
+      throw error;
+    });
+  }
+  return framedState.dockIcons;
+}
+
+function framedSyncControls(device) {
+  const isWindowMode = device.kind === "laptop" && $("#framedFit").value === "contain";
+  $("#framedWindowSection").hidden = !isWindowMode;
+  $("#framedCustomWallpaperLabel").hidden = $("#framedSystem").value !== "custom";
+  $("#framedBackdropColorLabel").hidden = $("#framedBackdrop").value !== "color";
+  $("#framedWindowScaleValue").textContent = `${$("#framedWindowScale").value}%`;
+  $("#framedWindowRadiusValue").textContent = $("#framedWindowRadius").value;
+}
+
+function framedScheduleRender() {
+  cancelAnimationFrame(framedState.renderFrame);
+  framedState.renderFrame = requestAnimationFrame(framedRender);
+}
+
+async function framedRender() {
+  const device = framedDevices[$("#framedDevice").value] || framedDevices.officialMacbookSilver;
+  framedSyncControls(device);
+  const token = ++framedState.renderToken;
+  if (!framedState.shot) return;
+
+  // 自定义壁纸没有系统归属，跟随设备显示对应的桌面界面。
+  const selectedSystem = $("#framedSystem").value;
+  const system = selectedSystem === "custom" ? (device.os || "macos") : selectedSystem;
+  let frame;
+  let dockIcons;
+  try {
+    [frame, dockIcons] = await Promise.all([
+      framedLoadDeviceFrame(device),
+      device.kind === "laptop" && system.startsWith("macos") ? framedLoadDockIcons() : null,
+    ]);
+  } catch (error) {
+    if (token !== framedState.renderToken) return;
+    $("#framedExport").disabled = true;
+    imageModuleStatusText("framed", `${device.label} 的素材读取失败，请刷新后重试`);
+    return;
+  }
+  if (token !== framedState.renderToken) return;
+
+  const ratio = device.kind === "laptop"
+    ? FRAMED_PIXEL_RATIO * 1343 / device.width
+    : 1.5;
+  const deviceWidth = Math.round(device.width * ratio);
+  const deviceHeight = Math.round(device.height * ratio);
+  const marginX = Math.round(device.kind === "laptop" ? deviceWidth * .0725 : deviceWidth * .16);
+  const marginTop = Math.round(device.kind === "laptop" ? deviceHeight * .064 : deviceWidth * .16);
+  const marginBottom = Math.round(device.kind === "laptop" ? deviceHeight * .12 : deviceWidth * .16);
+
+  const screen = framedCreateCanvas(device.screen.width * deviceWidth, device.screen.height * deviceHeight);
+  const drawScreen = device.kind === "laptop" ? framedDrawLaptopScreen : framedDrawPhoneScreen;
+  drawScreen(screen.ctx, screen.canvas.width, screen.canvas.height, {
+    shot: framedState.shot,
+    crop: framedState.shotCrops[$("#framedTrim").checked ? "clean" : "full"],
+    wallpaper: framedState.wallpaper,
+    fit: $("#framedFit").value,
+    system,
+    dockIcons,
+    appName: $("#framedAppName").value.trim() || "访达",
+    windowScale: Number($("#framedWindowScale").value) / 100,
+    windowRadius: Number($("#framedWindowRadius").value),
+  });
+
+  const body = framedCreateCanvas(deviceWidth, deviceHeight);
+  if (device.finish) {
+    body.ctx.scale(deviceWidth / device.width, deviceHeight / device.height);
+    framedDrawMacbook(body.ctx, screen.canvas, device.finish);
+  } else {
+    const { radius, hole } = device.aperture;
+    const screenX = device.screen.left * device.width;
+    const screenY = device.screen.top * device.height;
+    const screenWidth = device.screen.width * device.width;
+    const screenHeight = device.screen.height * device.height;
+    const aperture = new Path2D();
+    // 屏幕内容向黑边里多伸出一点，避免抗锯齿在接缝处露出细线。
+    const bleed = device.official ? 1.5 : .8;
+    aperture.roundRect(-bleed, -bleed, screenWidth + bleed * 2, screenHeight + bleed * 2, [radius].flat().map(value => value + bleed));
+    if (hole && !device.official) aperture.roundRect(...hole);
+    body.ctx.scale(deviceWidth / device.width, deviceHeight / device.height);
+    if (!device.official) body.ctx.drawImage(frame, 0, 0, device.width, device.height);
+    body.ctx.save();
+    body.ctx.translate(screenX, screenY);
+    if (!device.official) {
+      // 重绘版素材在屏幕边缘自带一圈浅色描边，先涂黑。
+      body.ctx.strokeStyle = "#08090b";
+      body.ctx.lineWidth = 5;
+      body.ctx.beginPath();
+      body.ctx.roundRect(0, 0, screenWidth, screenHeight, radius);
+      body.ctx.stroke();
+    }
+    body.ctx.clip(aperture, "evenodd");
+    body.ctx.drawImage(screen.canvas, -bleed, -bleed, screenWidth + bleed * 2, screenHeight + bleed * 2);
+    body.ctx.restore();
+    if (device.official) body.ctx.drawImage(frame, 0, 0, device.width, device.height);
+  }
+
+  const canvas = $("#framedCanvas");
+  canvas.width = deviceWidth + marginX * 2;
+  canvas.height = deviceHeight + marginTop + marginBottom;
+  const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  const backdrop = $("#framedBackdrop").value;
+  framedDrawBackdrop(ctx, canvas.width, canvas.height, backdrop);
+  ctx.save();
+  if ($("#framedShadow").checked) {
+    ctx.shadowColor = "rgba(6, 18, 52, .3)";
+    ctx.shadowBlur = marginBottom * .3;
+    ctx.shadowOffsetY = marginBottom * .1;
+  }
+  ctx.drawImage(body.canvas, marginX, marginTop);
+  ctx.restore();
+
+  $("#framedEmpty").hidden = true;
+  $("#framedExport").disabled = false;
+  const kind = backdrop === "transparent" ? "透明底 PNG" : " PNG";
+  imageModuleStatusText("framed", `${device.label} · ${canvas.width} × ${canvas.height} · 可导出${kind}`);
+}
+
+async function framedSetWallpaper() {
+  const key = $("#framedSystem").value;
+  const token = ++framedState.wallpaperToken;
+  try {
+    let wallpaper = framedState.wallpaperCache.get(key);
+    if (!wallpaper) {
+      wallpaper = await framedWallpaper(key);
+      if (wallpaper && key !== "custom") framedState.wallpaperCache.set(key, wallpaper);
+    }
+    if (token !== framedState.wallpaperToken) return;
+    framedState.wallpaper = wallpaper || null;
+    framedRender();
+  } catch (error) {
+    if (token !== framedState.wallpaperToken) return;
+    $("#framedEmpty").textContent = "壁纸读取失败，请换一个预设";
+    $("#framedEmpty").hidden = false;
+  }
+}
+
+function framedIsActive() {
+  return Boolean($("#framed")?.classList.contains("active"));
+}
+
+async function framedLoadScreenshotFile(file) {
+  if (!file?.type?.startsWith("image/")) {
+    imageModuleStatusText("framed", "只支持导入图片文件");
+    return false;
+  }
+  try {
+    const url = URL.createObjectURL(file);
+    const image = await framedLoadImage(url);
+    if (framedState.shotUrl) URL.revokeObjectURL(framedState.shotUrl);
+    framedState.shotCrops = framedMeasureShot(image);
+    framedState.shot = image;
+    framedState.shotUrl = url;
+    framedRender();
+    return true;
+  } catch (error) {
+    imageModuleStatusText("framed", "图片读取失败，请换一张图片");
+    return false;
+  }
+}
+
+function framedImportClipboard(event) {
+  const files = clipboardImageFiles(event);
+  if (!files.length) return false;
+  event.preventDefault();
+  framedLoadScreenshotFile(files[0]);
+  return true;
+}
+
+function bindFramedScreenshot() {
+  $("#framedEmptyImport").onclick = () => $("#framedFile").click();
+  $("#framedFile").onchange = async event => {
+    const file = event.target.files[0];
+    if (file) await framedLoadScreenshotFile(file);
+    event.target.value = "";
+  };
+  $("#framedCustomWallpaper").onchange = async event => {
+    const file = event.target.files[0];
+    if (!file) return;
+    try {
+      const wallpaper = await framedLoadImage(URL.createObjectURL(file));
+      framedState.customWallpaper = wallpaper;
+      framedState.wallpaperCache.set("custom", wallpaper);
+      if ($("#framedSystem").value === "custom") {
+        framedState.wallpaper = wallpaper;
+        framedRender();
+      }
+    } catch (error) {
+      imageModuleStatusText("framed", "自定义壁纸读取失败，请换一张图片");
+    }
+  };
+  $("#framedSystem").onchange = framedSetWallpaper;
+  ["#framedDevice", "#framedFit", "#framedTrim", "#framedBackdrop", "#framedShadow"].forEach(selector => {
+    $(selector).onchange = framedScheduleRender;
+  });
+  ["#framedAppName", "#framedWindowScale", "#framedWindowRadius", "#framedBackdropColor"].forEach(selector => {
+    $(selector).oninput = framedScheduleRender;
+  });
+  $("#framedExport").onclick = () => $("#framedCanvas").toBlob(blob => {
+    if (blob) downloadBlob(blob, `带框截图-${$("#framedDevice").value}.png`);
+  }, "image/png");
+
+  const workbench = $(".framed-workbench");
+  const hasFiles = event => Array.from(event.dataTransfer?.types || []).includes("Files");
+  const setDragState = active => {
+    workbench.classList.toggle("is-dragging-file", active);
+    $("#framedDropHint").hidden = !active;
+  };
+  workbench.addEventListener("dragenter", event => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    framedState.dragDepth += 1;
+    setDragState(true);
+  });
+  workbench.addEventListener("dragover", event => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = "copy";
+  });
+  workbench.addEventListener("dragleave", event => {
+    event.stopPropagation();
+    framedState.dragDepth = Math.max(0, framedState.dragDepth - 1);
+    if (!framedState.dragDepth) setDragState(false);
+  });
+  workbench.addEventListener("drop", event => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    framedState.dragDepth = 0;
+    setDragState(false);
+    const files = Array.from(event.dataTransfer?.files || []);
+    const image = files.find(file => file.type.startsWith("image/"));
+    if (image) framedLoadScreenshotFile(image);
+    else imageModuleStatusText("framed", "只支持导入图片文件");
+  });
+}
+
+bindFramedScreenshot();
