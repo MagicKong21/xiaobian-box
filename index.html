@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#ffffff">
   <title>小编盒子</title>
   <link rel="icon" type="image/png" href="./assets/xiaobian-box-dragon-logo.png">
-  <link rel="stylesheet" href="./styles.css?v=20261223-framed12">
+  <link rel="stylesheet" href="./styles.css?v=20261223-workspace1">
 </head>
 <body>
   <nav class="tabs" aria-label="工具导航">
@@ -21,6 +21,16 @@
         <span>画布缩放</span>
         <input id="imageEditorCanvasZoom" type="range" value="100" min="50" max="2000" step="1" disabled>
         <strong id="imageEditorCanvasZoomValue">100%</strong>
+      </label>
+      <label id="collageTopbarZoom" class="topbar-zoom-control" hidden>
+        <span>画布缩放</span>
+        <input id="collageCanvasZoom" type="range" value="100" min="50" max="2000" step="1" disabled>
+        <strong id="collageCanvasZoomValue">100%</strong>
+      </label>
+      <label id="framedTopbarZoom" class="topbar-zoom-control" hidden>
+        <span>画布缩放</span>
+        <input id="framedCanvasZoom" type="range" value="100" min="50" max="2000" step="1" disabled>
+        <strong id="framedCanvasZoomValue">100%</strong>
       </label>
     </div>
     <div class="tab-buttons">
@@ -708,6 +718,10 @@
     <section id="collage" class="panel">
       <div class="collage-box">
         <input id="collageFile" type="file" accept="image/*" multiple hidden>
+        <div id="collageTabBar" class="bg-canvas-tab-bar workspace-tab-bar">
+          <div id="collageTabs" class="bg-canvas-tabs" role="tablist" aria-label="拼贴墙画布标签页"></div>
+          <button id="collageAddTabButton" class="bg-canvas-tab-add" type="button" aria-label="新建空白画布" title="新建空白画布"><span class="bg-canvas-tab-add-symbol" aria-hidden="true">＋</span></button>
+        </div>
         <div id="collageStage" class="image-editor-stage collage-stage" aria-label="拼贴墙画布">
           <canvas id="collageCanvas"></canvas>
           <div class="annotation-placeholder">
@@ -899,6 +913,10 @@
     </section>
     <section id="framed" class="panel">
       <div class="framed-workbench">
+        <div id="framedTabBar" class="bg-canvas-tab-bar workspace-tab-bar">
+          <div id="framedTabs" class="bg-canvas-tabs" role="tablist" aria-label="带框截图画布标签页"></div>
+          <button id="framedAddTabButton" class="bg-canvas-tab-add" type="button" aria-label="新建空白画布" title="新建空白画布"><span class="bg-canvas-tab-add-symbol" aria-hidden="true">＋</span></button>
+        </div>
         <div class="framed-stage">
           <div id="framedPreview" class="image-editor-stage framed-preview">
             <canvas id="framedCanvas" width="2400" height="1600" aria-label="带框截图预览"></canvas>
@@ -945,9 +963,10 @@
     <button id="canvasTabClose" type="button" role="menuitem">关闭标签页</button>
   </div>
 
-  <script src="./app.js?v=20261209-collage"></script>
+  <script src="./app.js?v=20261223-workspace1"></script>
   <script src="./controls.js?v=20261223-controls1"></script>
-  <script src="./collage.js?v=20261209-collage"></script>
-  <script src="./framed.js?v=20261223-framed12"></script>
+  <script src="./workspace.js?v=20261223-workspace1"></script>
+  <script src="./collage.js?v=20261223-workspace1"></script>
+  <script src="./framed.js?v=20261223-workspace2"></script>
 </body>
 </html>

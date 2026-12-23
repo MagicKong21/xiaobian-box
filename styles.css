@@ -3701,23 +3701,34 @@ button.danger:disabled {
    复用高级编辑的画布区（棋盘格底）和右侧参数面板外观，这里只定两栏布局和素材缩略图。 */
 .collage-box {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 260px;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) var(--workspace-sidebar-width);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   gap: 0 var(--page-gap);
-  /* 比高级编辑少一条画布标签栏（40px 高 + 10px 间距），扣掉后画布高度与它相等。 */
-  height: calc(100vh - 147px);
+  /* 与高级编辑相同：标签栏、画布、状态栏三行，画布高度因此与它相等。 */
+  height: calc(100vh - 97px);
+}
+.collage-box,
+.framed-workbench {
+  /* 高级编辑的扩展区（240px）＋间距＋右侧工具栏（56px）。 */
+  --workspace-sidebar-width: calc(240px + var(--page-gap) + 56px);
+}
+/* 标签栏横跨两栏，下方的画布和参数面板保持等高。 */
+.workspace-tab-bar {
+  grid-column: 1 / -1;
+  grid-row: 1;
 }
 .collage-box > .collage-stage {
   grid-column: 1;
-  grid-row: 1;
+  grid-row: 2;
   padding: 40px;
 }
 .collage-stage.is-gray-preview {
   background: #eef0f4;
 }
 .collage-stage canvas {
-  /* 画布区高度减去上下各 40px 留白。 */
-  max-height: calc(100vh - 264px);
+  /* 显示尺寸由 workspace.js 按画布区大小和缩放比例计算。 */
+  max-width: none;
+  max-height: none;
   cursor: grab;
 }
 .collage-stage canvas.is-dragging {
@@ -3725,12 +3736,12 @@ button.danger:disabled {
 }
 .collage-box > .collage-inspector {
   grid-column: 2;
-  grid-row: 1;
+  grid-row: 2;
   align-self: stretch;
-  width: 260px;
+  width: auto;
 }
 .collage-box > .annotation-status {
-  grid-row: 2;
+  grid-row: 3;
 }
 .collage-section {
   padding: 6px 0 4px;
@@ -3806,18 +3817,18 @@ button.danger:disabled {
 @media (max-width: 900px) {
   .collage-box { display: flex; flex-direction: column; height: auto; gap: 10px; }
   .collage-box > .collage-inspector { width: 100%; }
-  .collage-box > .collage-stage { min-height: 360px; }
+  .collage-box > .collage-stage { flex: 0 0 auto; height: 60vh; min-height: 360px; }
 }
 
 /* —— 带框截图 ——
    与高级编辑、拼贴墙使用同样的工作区布局：左侧画布预览，右侧参数面板。 */
 .framed-workbench {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 280px;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) var(--workspace-sidebar-width);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   gap: 0 var(--page-gap);
   /* 与拼贴墙相同：画布和右侧面板都与高级编辑的画布等高。 */
-  height: calc(100vh - 147px);
+  height: calc(100vh - 97px);
 }
 /* 画布和状态栏直接参与外层网格，右侧面板才能只与画布等高。 */
 .framed-stage {
@@ -3825,30 +3836,28 @@ button.danger:disabled {
 }
 /* 边框、圆角、棋盘格都沿用 .image-editor-stage。 */
 .framed-preview {
-  grid-row: 1;
+  grid-row: 2;
   min-width: 0;
   padding: 40px;
 }
 .framed-preview canvas {
-  max-height: calc(100vh - 264px);
+  max-width: none;
+  max-height: none;
 }
-.framed-preview #framedEmpty {
-  position: absolute;
+.framed-preview.has-image:not(.at-base-zoom) canvas {
+  cursor: grab;
 }
-.framed-preview.has-image #framedEmpty:not([hidden]) {
-  display: grid;
-}
-.framed-preview #framedEmpty[hidden] {
-  display: none;
+.framed-preview.has-image canvas.is-dragging {
+  cursor: grabbing;
 }
 .framed-stage > .annotation-status {
-  grid-row: 2;
+  grid-row: 3;
 }
 .framed-inspector {
   grid-column: 2;
-  grid-row: 1;
+  grid-row: 2;
   box-sizing: border-box;
-  width: 280px;
+  width: auto;
   min-height: 0;
   overflow: auto;
   border: 1px solid var(--line);
@@ -3891,8 +3900,7 @@ button.danger:disabled {
 @media (max-width: 900px) {
   .framed-workbench { display: flex; flex-direction: column; height: auto; gap: 10px; }
   .framed-inspector { width: 100%; }
-  .framed-preview { order: 0; min-height: 360px; }
-  .framed-preview canvas { max-height: none; }
+  .framed-preview { order: 0; flex: 0 0 auto; height: 60vh; min-height: 360px; }
 }
 
 .framed-workbench.is-dragging-file .framed-preview {

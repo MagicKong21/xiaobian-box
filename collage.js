@@ -1,17 +1,23 @@
 // 拼贴墙：把多张截图排成倾斜、错落的卡片墙，四边用 S 形曲线淡出，导出透明 PNG。
-// 依赖 app.js 里的 $、$$、loadImage、downloadBlob、addEasedAlphaStops、IMAGE_EXPORT_WIDTH。
+// 依赖 app.js 里的 $、$$、loadImage、downloadBlob、addEasedAlphaStops、IMAGE_EXPORT_WIDTH，
+// 以及 workspace.js 的画布标签、缩放和设置记忆。
 // 所有长度都按「导出宽 2000 px」设计，预览时按比例缩小，保证预览和导出排版一致。
 
-const collageState = {
-  items: [],
-  nextId: 1,
-  panX: 0,
-  panY: 0,
-  frame: 0,
-  drag: null,
-};
+// 每个画布一份内容，collageState 始终指向当前画布的那一份。
+function createCollageContent() {
+  return { items: [], panX: 0, panY: 0 };
+}
+let collageState = createCollageContent();
+let collageNextId = 1;
+let collageFrame = 0;
+let collageDrag = null;
 
 const COLLAGE_PREVIEW_WIDTH = 1200;
+const COLLAGE_SETTING_IDS = [
+  "collageRatio", "collageSize", "collageGap", "collageStagger", "collageAngle", "collageRadius",
+  "collageShadow", "collageRepeat", "collageFadeLeft", "collageFadeRight", "collageFadeTop",
+  "collageFadeBottom", "collagePreviewBg",
+];
 
 function collageSettings() {
   const num = id => Number($(`#${id}`).value);
@@ -189,15 +195,29 @@ function collageStatus(text) {
   $("#collageStatus").textContent = text;
 }
 
+// 放大查看时按导出尺寸绘制，看到的清晰度就是导出的清晰度。
+function collagePreviewWidth() {
+  return collageWorkspace.zoom() > 1.001 ? IMAGE_EXPORT_WIDTH : COLLAGE_PREVIEW_WIDTH;
+}
+
+function syncCollageControls() {
+  $$("#collage .collage-inspector input[type='range']").forEach(input => {
+    const output = $(`#${input.id}Value`);
+    if (output) output.textContent = `${input.value}${input.dataset.unit || ""}`;
+  });
+  $("#collageStage").classList.toggle("is-gray-preview", $("#collagePreviewBg").checked);
+}
+
 function scheduleCollageRender() {
-  cancelAnimationFrame(collageState.frame);
-  collageState.frame = requestAnimationFrame(() => {
+  cancelAnimationFrame(collageFrame);
+  collageFrame = requestAnimationFrame(() => {
     const canvas = $("#collageCanvas");
     const hasItems = collageState.items.length > 0;
     $("#collageStage").classList.toggle("has-image", hasItems);
     $("#collageExport").disabled = !hasItems;
     $("#collageClear").disabled = !hasItems;
-    renderCollageTo(canvas, COLLAGE_PREVIEW_WIDTH);
+    renderCollageTo(canvas, collagePreviewWidth());
+    collageWorkspace.layout();
     if (hasItems) {
       const ratio = collageSettings().ratio;
       collageStatus(`共 ${collageState.items.length} 张 · 导出 ${IMAGE_EXPORT_WIDTH} × ${Math.round(IMAGE_EXPORT_WIDTH / ratio)} px 透明 PNG`);
@@ -236,14 +256,18 @@ async function addCollageFiles(files) {
     collageStatus("只支持导入图片文件");
     return;
   }
+  // 读取期间可能切到别的画布，图片仍放进开始导入时的那个画布。
+  const target = collageState;
   for (const file of images) {
     try {
       const img = await loadImage(file);
-      collageState.items.push({ id: collageState.nextId++, img, url: img.src, name: file.name || "截图" });
+      target.items.push({ id: collageNextId++, img, url: img.src, name: file.name || "截图" });
     } catch (error) {
       collageStatus(`无法读取 ${file.name || "图片"}`);
     }
   }
+  collageWorkspace.renderTabs();
+  if (target !== collageState) return;
   renderCollageThumbs();
   scheduleCollageRender();
 }
@@ -253,15 +277,23 @@ function removeCollageItem(id) {
   if (index < 0) return;
   URL.revokeObjectURL(collageState.items[index].url);
   collageState.items.splice(index, 1);
+  if (!collageState.items.length) collageWorkspace.resetZoom();
+  collageWorkspace.renderTabs();
   renderCollageThumbs();
   scheduleCollageRender();
 }
 
+function disposeCollageContent(content) {
+  content.items.forEach(item => URL.revokeObjectURL(item.url));
+}
+
 function clearCollage() {
-  collageState.items.forEach(item => URL.revokeObjectURL(item.url));
+  disposeCollageContent(collageState);
   collageState.items = [];
   collageState.panX = 0;
   collageState.panY = 0;
+  collageWorkspace.resetZoom();
+  collageWorkspace.renderTabs();
   renderCollageThumbs();
   scheduleCollageRender();
 }
@@ -293,28 +325,22 @@ function bindCollage() {
   };
   $("#collageClear").onclick = clearCollage;
   $("#collageExport").onclick = exportCollage;
-  $$("#collage input[type='range']").forEach(input => {
-    const output = $(`#${input.id}Value`);
-    const sync = () => {
-      if (output) output.textContent = `${input.value}${input.dataset.unit || ""}`;
+  COLLAGE_SETTING_IDS.forEach(id => {
+    $(`#${id}`).addEventListener("input", () => {
+      syncCollageControls();
       scheduleCollageRender();
-    };
-    input.addEventListener("input", sync);
-  });
-  ["collageRatio", "collageRepeat"].forEach(id => $(`#${id}`).addEventListener("change", scheduleCollageRender));
-  $("#collagePreviewBg").addEventListener("change", event => {
-    $("#collageStage").classList.toggle("is-gray-preview", event.target.checked);
+    });
   });
 
   const canvas = $("#collageCanvas");
   canvas.addEventListener("pointerdown", event => {
     if (!collageState.items.length) return;
     canvas.setPointerCapture(event.pointerId);
-    collageState.drag = { x: event.clientX, y: event.clientY, panX: collageState.panX, panY: collageState.panY };
+    collageDrag = { x: event.clientX, y: event.clientY, panX: collageState.panX, panY: collageState.panY };
     canvas.classList.add("is-dragging");
   });
   canvas.addEventListener("pointermove", event => {
-    const drag = collageState.drag;
+    const drag = collageDrag;
     if (!drag) return;
     const scale = canvas.clientWidth || 1;
     collageState.panX = drag.panX + (event.clientX - drag.x) / scale;
@@ -322,7 +348,7 @@ function bindCollage() {
     scheduleCollageRender();
   });
   const endDrag = () => {
-    collageState.drag = null;
+    collageDrag = null;
     canvas.classList.remove("is-dragging");
   };
   canvas.addEventListener("pointerup", endDrag);
@@ -332,7 +358,29 @@ function bindCollage() {
     collageState.panY = 0;
     scheduleCollageRender();
   });
-  scheduleCollageRender();
+  collageWorkspace.create();
 }
+
+const collageWorkspace = createCanvasWorkspace({
+  id: "collage",
+  stage: $("#collageStage"),
+  canvas: $("#collageCanvas"),
+  settingIds: COLLAGE_SETTING_IDS,
+  createContent: createCollageContent,
+  contentTitle: content => content.items[0]?.name || "",
+  hasContent: content => content.items.length > 0,
+  naturalSize: () => ({ width: COLLAGE_PREVIEW_WIDTH, height: COLLAGE_PREVIEW_WIDTH / collageSettings().ratio }),
+  show: content => {
+    collageState = content;
+    syncCollageControls();
+    renderCollageThumbs();
+    scheduleCollageRender();
+  },
+  dispose: disposeCollageContent,
+  onZoom: () => {
+    if ($("#collageCanvas").width !== collagePreviewWidth()) scheduleCollageRender();
+  },
+  status: collageStatus,
+});
 
 bindCollage();

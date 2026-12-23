@@ -12,7 +12,7 @@ function framedOfficialDevice(label, kind, os, file, width, height, [x, y, scree
     kind,
     os,
     official: true,
-    frame: `./assets/official-frames/${file}.webp?v=9`,
+    frame: `./assets/official-frames/${file}.webp?v=10`,
     width,
     height,
     screen: { left: x / width, top: y / height, width: screenWidth / width, height: screenHeight / height },
@@ -118,12 +118,18 @@ const framedWallpapers = {
 };
 const FRAMED_APPLE_PATH = "M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701";
 const FRAMED_FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif';
+// 旧版本只记忆软件名，存在这个键里；新版本首次打开时并入全部设置。
 const FRAMED_APP_NAME_KEY = "xiaobian-box-framed-app-name";
+const FRAMED_SETTING_IDS = [
+  "framedTrim", "framedDevice", "framedFit", "framedShadow", "framedWindowScale", "framedWindowRadius",
+  "framedWindowShadow", "framedAppName", "framedSystem", "framedBackdrop", "framedBackdropColor",
+];
+function createFramedContent() {
+  return { shot: null, shotName: "", shotUrl: "", shotCrops: null };
+}
 const framedState = {
-  shot: null,
-  shotName: "",
-  shotUrl: "",
-  shotCrops: null,
+  // 当前画布的截图；其余字段由所有画布共用。
+  content: createFramedContent(),
   wallpaper: null,
   customWallpaper: null,
   dragDepth: 0,
@@ -830,7 +836,14 @@ async function framedRender() {
   const device = framedDevices[$("#framedDevice").value] || framedDevices.officialMacbookSilver;
   framedSyncControls(device);
   const token = ++framedState.renderToken;
-  if (!framedState.shot) return;
+  const content = framedState.content;
+  $("#framedPreview").classList.toggle("has-image", Boolean(content.shot));
+  if (!content.shot) {
+    $("#framedExport").disabled = true;
+    framedWorkspace.layout();
+    imageModuleStatusText("framed", "上传、拖入或直接粘贴一张截图");
+    return;
+  }
 
   // 自定义壁纸没有系统归属，跟随设备显示对应的桌面界面。
   const selectedSystem = $("#framedSystem").value;
@@ -862,8 +875,8 @@ async function framedRender() {
   const screen = framedCreateCanvas(device.screen.width * deviceWidth, device.screen.height * deviceHeight);
   const drawScreen = device.kind === "laptop" ? framedDrawLaptopScreen : framedDrawPhoneScreen;
   drawScreen(screen.ctx, screen.canvas.width, screen.canvas.height, {
-    shot: framedState.shot,
-    crop: framedState.shotCrops[$("#framedTrim").checked ? "clean" : "full"],
+    shot: content.shot,
+    crop: content.shotCrops[$("#framedTrim").checked ? "clean" : "full"],
     wallpaper: framedState.wallpaper,
     fit: $("#framedFit").value,
     system,
@@ -924,8 +937,8 @@ async function framedRender() {
   ctx.drawImage(body.canvas, marginX, marginTop);
   ctx.restore();
 
-  $("#framedPreview").classList.add("has-image");
-  $("#framedEmpty").hidden = true;
+  canvas.style.visibility = "";
+  framedWorkspace.layout();
   $("#framedExport").disabled = false;
   const kind = backdrop === "transparent" ? "透明底 PNG" : " PNG";
   imageModuleStatusText("framed", `${device.label} · ${canvas.width} × ${canvas.height} · 可导出${kind}`);
@@ -945,8 +958,9 @@ async function framedSetWallpaper() {
     framedRender();
   } catch (error) {
     if (token !== framedState.wallpaperToken) return;
-    $("#framedEmpty").textContent = "壁纸读取失败，请换一个预设";
-    $("#framedEmpty").hidden = false;
+    framedState.wallpaper = null;
+    await framedRender();
+    imageModuleStatusText("framed", "壁纸读取失败，请换一个预设");
   }
 }
 
@@ -959,23 +973,39 @@ async function framedLoadScreenshotFile(file) {
     imageModuleStatusText("framed", "只支持导入图片文件");
     return false;
   }
+  // 读取期间可能切到别的画布，截图仍放进开始导入时的那个画布。
+  const content = framedState.content;
   try {
     const url = URL.createObjectURL(file);
     const image = await framedLoadImage(url);
-    if (framedState.shotUrl) URL.revokeObjectURL(framedState.shotUrl);
-    framedState.shotCrops = framedMeasureShot(image);
-    framedState.shot = image;
-    framedState.shotUrl = url;
-    framedState.shotName = file.name;
-    framedRender();
+    if (content.shotUrl) URL.revokeObjectURL(content.shotUrl);
+    content.shotCrops = framedMeasureShot(image);
+    content.shot = image;
+    content.shotUrl = url;
+    content.shotName = file.name;
+    framedWorkspace.renderTabs();
+    if (content === framedState.content) {
+      framedWorkspace.resetZoom();
+      framedRender();
+    }
     return true;
   } catch (error) {
     imageModuleStatusText("framed", "图片读取失败，请换一张图片");
     return false;
   } finally {
     // 粘贴、拖入的截图也显示文件名；读取失败时恢复为当前这张的名字。
-    setFileBoxName($("#framedFile"), framedState.shotName);
+    setFileBoxName($("#framedFile"), framedState.content.shotName);
   }
+}
+
+function framedShowContent(content) {
+  framedState.content = content;
+  // 作废上一个画布还没画完的结果，并先藏起旧画面，等新画面画好再显示。
+  framedState.renderToken += 1;
+  $("#framedCanvas").style.visibility = "hidden";
+  $("#framedExport").disabled = true;
+  setFileBoxName($("#framedFile"), content.shotName);
+  framedSetWallpaper();
 }
 
 function framedImportClipboard(event) {
@@ -986,21 +1016,48 @@ function framedImportClipboard(event) {
   return true;
 }
 
-// 菜单栏软件名保存在本机浏览器里，刷新或重开页面后保持不变，直到再次修改。
-function framedBindAppNameMemory() {
-  const input = $("#framedAppName");
-  try {
-    input.value = localStorage.getItem(FRAMED_APP_NAME_KEY) || "";
-  } catch (error) { /* 浏览器禁用存储时只是不记忆 */ }
-  input.addEventListener("input", () => {
-    try {
-      localStorage.setItem(FRAMED_APP_NAME_KEY, input.value);
-    } catch (error) { /* 同上 */ }
+// 自定义壁纸是图片文件，localStorage 放不下，改存 IndexedDB，刷新后仍能继续用。
+function framedWallpaperStore(mode, run) {
+  return new Promise((resolve, reject) => {
+    const opening = indexedDB.open("xiaobian-box-framed", 1);
+    opening.onupgradeneeded = () => opening.result.createObjectStore("files");
+    opening.onerror = () => reject(opening.error);
+    opening.onsuccess = () => {
+      const db = opening.result;
+      const transaction = db.transaction("files", mode);
+      const request = run(transaction.objectStore("files"));
+      transaction.oncomplete = () => { db.close(); resolve(request.result); };
+      transaction.onabort = () => { db.close(); reject(transaction.error); };
+    };
   });
 }
 
+async function framedUseCustomWallpaper(file) {
+  const wallpaper = await framedLoadImage(URL.createObjectURL(file));
+  framedState.customWallpaper = wallpaper;
+  framedState.wallpaperCache.set("custom", wallpaper);
+  if ($("#framedSystem").value === "custom") framedSetWallpaper();
+}
+
+async function framedRestoreCustomWallpaper() {
+  try {
+    const saved = await framedWallpaperStore("readonly", store => store.get("wallpaper"));
+    // 读取期间用户已经另选了一张，就不再覆盖。
+    if (!saved || framedState.customWallpaper) return;
+    await framedUseCustomWallpaper(saved.file);
+    setFileBoxName($("#framedCustomWallpaper"), saved.name);
+  } catch (error) { /* 浏览器禁用存储时只是不记忆 */ }
+}
+
+function framedLegacySettings() {
+  try {
+    return { framedAppName: localStorage.getItem(FRAMED_APP_NAME_KEY) || "" };
+  } catch (error) {
+    return null;
+  }
+}
+
 function bindFramedScreenshot() {
-  framedBindAppNameMemory();
   $("#framedEmptyImport").onclick = () => $("#framedFile").click();
   $("#framedFile").onchange = async event => {
     const file = event.target.files[0];
@@ -1011,16 +1068,13 @@ function bindFramedScreenshot() {
     const file = event.target.files[0];
     if (!file) return;
     try {
-      const wallpaper = await framedLoadImage(URL.createObjectURL(file));
-      framedState.customWallpaper = wallpaper;
-      framedState.wallpaperCache.set("custom", wallpaper);
-      if ($("#framedSystem").value === "custom") {
-        framedState.wallpaper = wallpaper;
-        framedRender();
-      }
+      await framedUseCustomWallpaper(file);
     } catch (error) {
       imageModuleStatusText("framed", "自定义壁纸读取失败，请换一张图片");
+      return;
     }
+    framedWallpaperStore("readwrite", store => store.put({ file, name: file.name }, "wallpaper"))
+      .catch(() => { /* 存不下时本次照常使用，只是不记忆 */ });
   };
   $("#framedSystem").onchange = framedSetWallpaper;
   ["#framedDevice", "#framedFit", "#framedTrim", "#framedBackdrop", "#framedShadow", "#framedWindowShadow"].forEach(selector => {
@@ -1032,6 +1086,26 @@ function bindFramedScreenshot() {
   $("#framedExport").onclick = () => $("#framedCanvas").toBlob(blob => {
     if (blob) downloadBlob(blob, `带框截图-${$("#framedDevice").value}.png`);
   }, "image/png");
+
+  // 放大后按住画面拖动，查看其他部分。
+  const stage = $("#framedPreview");
+  const canvas = $("#framedCanvas");
+  let pan = null;
+  canvas.addEventListener("pointerdown", event => {
+    if (event.button !== 0 || framedWorkspace.zoom() <= 1.001) return;
+    canvas.setPointerCapture(event.pointerId);
+    pan = { x: event.clientX, y: event.clientY, left: stage.scrollLeft, top: stage.scrollTop };
+    canvas.classList.add("is-dragging");
+  });
+  canvas.addEventListener("pointermove", event => {
+    if (!pan) return;
+    stage.scrollLeft = pan.left - (event.clientX - pan.x);
+    stage.scrollTop = pan.top - (event.clientY - pan.y);
+  });
+  ["pointerup", "pointercancel"].forEach(type => canvas.addEventListener(type, () => {
+    pan = null;
+    canvas.classList.remove("is-dragging");
+  }));
 
   const workbench = $(".framed-workbench");
   const hasFiles = event => Array.from(event.dataTransfer?.types || []).includes("Files");
@@ -1068,6 +1142,24 @@ function bindFramedScreenshot() {
     if (image) framedLoadScreenshotFile(image);
     else imageModuleStatusText("framed", "只支持导入图片文件");
   });
+
+  framedWorkspace.create();
+  framedRestoreCustomWallpaper();
 }
+
+const framedWorkspace = createCanvasWorkspace({
+  id: "framed",
+  stage: $("#framedPreview"),
+  canvas: $("#framedCanvas"),
+  settingIds: FRAMED_SETTING_IDS,
+  legacySettings: framedLegacySettings(),
+  createContent: createFramedContent,
+  contentTitle: content => content.shotName,
+  hasContent: content => Boolean(content.shot),
+  naturalSize: () => $("#framedCanvas"),
+  show: framedShowContent,
+  dispose: content => { if (content.shotUrl) URL.revokeObjectURL(content.shotUrl); },
+  status: message => imageModuleStatusText("framed", message),
+});
 
 bindFramedScreenshot();

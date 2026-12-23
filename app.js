@@ -1254,18 +1254,40 @@ function playCompletionSound() {
   }
 }
 
+// 记住当前模块，刷新后仍停留在这里。用 sessionStorage 按浏览器标签页分别记，
+// 同时开两个窗口用不同模块时，刷新不会互相串。
+const ACTIVE_TAB_KEY = "xiaobian-box-active-tab";
+
+function rememberedTab() {
+  try {
+    const id = sessionStorage.getItem(ACTIVE_TAB_KEY);
+    return $$(".tabs [data-tab]").some(button => button.dataset.tab === id) ? id : "bg";
+  } catch (error) {
+    return "bg";
+  }
+}
+
 function showTab(id) {
+  try {
+    sessionStorage.setItem(ACTIVE_TAB_KEY, id);
+  } catch (error) { /* 浏览器禁用存储时只是不记忆 */ }
   annotationState = id === "bg" ? bgAnnotationState : nativeAnnotationState;
   $$(".tabs button").forEach(btn => btn.classList.toggle("active", btn.dataset.tab === id));
   $$(".panel").forEach(panel => panel.classList.toggle("active", panel.id === id));
   if ($("#bgTopbarZoom")) $("#bgTopbarZoom").hidden = id !== "bg";
   if ($("#imageEditorTopbarZoom")) $("#imageEditorTopbarZoom").hidden = id !== "imageEditor";
+  if ($("#collageTopbarZoom")) $("#collageTopbarZoom").hidden = id !== "collage";
+  if ($("#framedTopbarZoom")) $("#framedTopbarZoom").hidden = id !== "framed";
   if ($("#bgExportButton")) $("#bgExportButton").hidden = id !== "bg";
   if ($("#imageEditorExport")) $("#imageEditorExport").hidden = id !== "imageEditor";
   if ($("#collageExport")) $("#collageExport").hidden = id !== "collage";
   if ($("#framedExport")) $("#framedExport").hidden = id !== "framed";
   if (id === "framed" && typeof framedSetWallpaper === "function" && !framedState.wallpaper) framedSetWallpaper();
-  if (id === "bg") requestAnimationFrame(syncBgMaterialColumnWidth);
+  if (id === "bg") {
+    requestAnimationFrame(syncBgMaterialColumnWidth);
+    // 刷新时停在别的模块，美化画布是在隐藏状态下建好的，第一次显示时补量尺寸。
+    if (blueBgState.canvasWidth && !blueBgState.baseDisplayWidth) resetBlueBgZoom(blueBgState.zoom);
+  }
   if (id === "imageEditor") scheduleImageEditorInspectorAlign();
   if (id === "distribution") scheduleDistributionScrollAnchors();
   if (id === "distribution" && !state.distribution.loaded && !state.distribution.loading) {
@@ -2220,6 +2242,8 @@ function resetBlueBgZoom(targetZoom = 1, { preserveView = false } = {}) {
   requestAnimationFrame(() => {
     if (state !== blueBgState || !state.canvasWidth) return;
     const rect = canvas.getBoundingClientRect();
+    // 模块没显示时量不到尺寸，留到 showTab 切回本模块时再量。
+    if (!rect.width) return;
     const baseScale = Math.min(
       rect.width / Math.max(1, canvas.width),
       rect.height / Math.max(1, canvas.height)
@@ -14144,19 +14168,16 @@ function bind() {
   });
   document.addEventListener("scroll", hideCanvasTabContextMenu, true);
   window.addEventListener("resize", hideCanvasTabContextMenu);
+  // 缩放手势和快捷键只作用于画布：整页缩放一律拦掉，画布自己的缩放由各画布区处理。
+  // 画布还没有图片时也要拦，否则会放大整个页面。
   document.addEventListener("wheel", event => {
-    if (event.ctrlKey && !event.target.closest(".annotation-stage, .image-editor-stage, .blue-bg-stage")) {
-      event.preventDefault();
-    }
+    if (event.ctrlKey) event.preventDefault();
   }, { passive: false });
-  document.addEventListener("gesturestart", event => {
-    if (!event.target.closest(".annotation-stage, .image-editor-stage, .blue-bg-stage")) event.preventDefault();
-  }, { passive: false });
-  document.addEventListener("gesturechange", event => {
-    if (!event.target.closest(".annotation-stage, .image-editor-stage, .blue-bg-stage")) event.preventDefault();
-  }, { passive: false });
+  ["gesturestart", "gesturechange"].forEach(type => {
+    document.addEventListener(type, event => event.preventDefault(), { passive: false });
+  });
   document.addEventListener("keydown", event => {
-    if ((event.metaKey || event.ctrlKey) && ["+", "=", "-", "0"].includes(event.key)) event.preventDefault();
+    if ((event.metaKey || event.ctrlKey) && ["+", "=", "-", "_", "0"].includes(event.key)) event.preventDefault();
   });
   $("#annotationFile").onchange = event => loadAnnotationImage(event.target.files[0]);
   $("#annotationEmptyImport").onclick = () => $("#annotationFile").click();
@@ -14357,4 +14378,4 @@ openBgBackgroundDialog();
 toggleBlueBgMode();
 createBgTab();
 createImageEditorTab();
-showTab("bg");
+showTab(rememberedTab());
