@@ -3704,7 +3704,8 @@ button.danger:disabled {
   grid-template-columns: minmax(0, 1fr) 260px;
   grid-template-rows: minmax(0, 1fr) auto;
   gap: 0 var(--page-gap);
-  height: calc(100vh - 97px);
+  /* 比高级编辑少一条画布标签栏（40px 高 + 10px 间距），扣掉后画布高度与它相等。 */
+  height: calc(100vh - 147px);
 }
 .collage-box > .collage-stage {
   grid-column: 1;
@@ -3715,8 +3716,8 @@ button.danger:disabled {
   background: #eef0f4;
 }
 .collage-stage canvas {
-  /* 拼贴墙没有画布标签栏，预览可以比高级编辑多占一些高度。 */
-  max-height: calc(100vh - 220px);
+  /* 画布区高度减去上下各 40px 留白。 */
+  max-height: calc(100vh - 264px);
   cursor: grab;
 }
 .collage-stage canvas.is-dragging {
@@ -3724,7 +3725,8 @@ button.danger:disabled {
 }
 .collage-box > .collage-inspector {
   grid-column: 2;
-  grid-row: 1 / 3;
+  grid-row: 1;
+  align-self: stretch;
   width: 260px;
 }
 .collage-box > .annotation-status {
@@ -3812,46 +3814,42 @@ button.danger:disabled {
 .framed-workbench {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 280px;
-  gap: var(--page-gap);
-  height: calc(100vh - 97px);
-}
-.framed-stage {
-  display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
-  min-width: 0;
-  min-height: 0;
+  gap: 0 var(--page-gap);
+  /* 与拼贴墙相同：画布和右侧面板都与高级编辑的画布等高。 */
+  height: calc(100vh - 147px);
 }
+/* 画布和状态栏直接参与外层网格，右侧面板才能只与画布等高。 */
+.framed-stage {
+  display: contents;
+}
+/* 边框、圆角、棋盘格都沿用 .image-editor-stage。 */
 .framed-preview {
-  position: relative;
-  display: grid;
-  place-items: center;
-  min-height: 0;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: repeating-conic-gradient(#f1f3f5 0 25%, #fff 0 50%) 50% / 24px 24px;
+  grid-row: 1;
+  min-width: 0;
+  padding: 40px;
 }
 .framed-preview canvas {
-  display: block;
-  width: auto;
-  max-width: 100%;
-  height: auto;
-  max-height: calc(100vh - 185px);
-  object-fit: contain;
+  max-height: calc(100vh - 264px);
 }
 .framed-preview #framedEmpty {
   position: absolute;
+}
+.framed-preview.has-image #framedEmpty:not([hidden]) {
+  display: grid;
 }
 .framed-preview #framedEmpty[hidden] {
   display: none;
 }
 .framed-stage > .annotation-status {
-  padding: 10px 4px 0;
+  grid-row: 2;
 }
 .framed-inspector {
-  align-self: start;
+  grid-column: 2;
+  grid-row: 1;
+  box-sizing: border-box;
   width: 280px;
-  max-height: calc(100vh - 97px);
+  min-height: 0;
   overflow: auto;
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -3870,7 +3868,7 @@ button.danger:disabled {
   font-size: 13px;
   font-weight: 600;
 }
-.framed-file-input input {
+.framed-file-input > input {
   width: 100%;
   padding: 7px;
   border: 1px solid var(--line);
@@ -3891,9 +3889,9 @@ button.danger:disabled {
 }
 .framed-check input { width: auto; margin: 0; }
 @media (max-width: 900px) {
-  .framed-workbench { grid-template-columns: 1fr; height: auto; }
-  .framed-inspector { width: 100%; max-height: none; }
-  .framed-preview { min-height: 360px; }
+  .framed-workbench { display: flex; flex-direction: column; height: auto; gap: 10px; }
+  .framed-inspector { width: 100%; }
+  .framed-preview { order: 0; min-height: 360px; }
   .framed-preview canvas { max-height: none; }
 }
 
@@ -3916,3 +3914,139 @@ button.danger:disabled {
   pointer-events: none;
 }
 .framed-drop-hint[hidden] { display: none; }
+
+/* —— 公共控件：下拉菜单与文件选择框 ——
+   由 controls.js 生成外壳，全站统一。 */
+.cselect {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+.image-editor-composite-controls > label:not(.bg-effect-control) > .cselect { width: 130px; }
+.cselect > select.cselect-native {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.cselect-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 12px;
+  border-color: #c9cfda;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+}
+.cselect-trigger:hover:not(:disabled) { background: #fff; }
+.cselect-trigger:focus-visible,
+.cselect.open > .cselect-trigger {
+  outline: none;
+  border-color: var(--brand);
+}
+.cselect-trigger:disabled { color: #98a2b3; background: #f7f8fa; cursor: default; }
+.cselect-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cselect-caret {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: #98a2b3;
+  transition: transform .18s ease;
+}
+.cselect.open .cselect-caret { transform: rotate(180deg); }
+.cselect-menu {
+  position: fixed;
+  z-index: 1000;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, .14);
+}
+.cselect-menu[hidden] { display: none; }
+.cselect-group {
+  padding: 8px 9px 3px;
+  color: #98a2b3;
+  font-size: 12px;
+}
+.cselect-option {
+  overflow: hidden;
+  padding: 8px 9px;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cselect-option.is-active { background: #f0f3f8; }
+.cselect-option[aria-selected="true"] { color: var(--brand-dark); font-weight: 600; }
+.cselect-option[aria-disabled="true"] { color: #98a2b3; cursor: default; }
+
+.file-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  padding: 0 12px 0 4px;
+  border: 1px solid #c9cfda;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--text);
+  font-size: 13px;
+}
+.file-box > input[type="file"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.file-box > input[type="file"]::file-selector-button { cursor: pointer; }
+.file-box-button {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid #c9cfda;
+  border-radius: 6px;
+  font-weight: 600;
+}
+.file-box-name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-box-name.is-empty { color: #98a2b3; }
+.file-box:hover,
+.file-box:focus-within,
+.file-box:hover .file-box-button { border-color: var(--brand); }
+.file-box:hover .file-box-button { background: var(--control-hover); }

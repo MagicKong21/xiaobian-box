@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#ffffff">
   <title>小编盒子</title>
   <link rel="icon" type="image/png" href="./assets/xiaobian-box-dragon-logo.png">
-  <link rel="stylesheet" href="./styles.css?v=20261222-framed2">
+  <link rel="stylesheet" href="./styles.css?v=20261223-framed12">
 </head>
 <body>
   <nav class="tabs" aria-label="工具导航">
@@ -900,7 +900,7 @@
     <section id="framed" class="panel">
       <div class="framed-workbench">
         <div class="framed-stage">
-          <div class="framed-preview">
+          <div id="framedPreview" class="image-editor-stage framed-preview">
             <canvas id="framedCanvas" width="2400" height="1600" aria-label="带框截图预览"></canvas>
             <div id="framedDropHint" class="framed-drop-hint" hidden>松开鼠标，导入截图</div>
             <div id="framedEmpty" class="annotation-placeholder"><button id="framedEmptyImport" class="canvas-empty-import" type="button">上传截图</button></div>
@@ -922,7 +922,8 @@
           <section id="framedWindowSection" class="collage-section">
             <h3>软件窗口</h3>
             <label class="bg-effect-control"><span class="bg-effect-control-heading"><span>窗口大小</span><strong id="framedWindowScaleValue">75%</strong></span><input id="framedWindowScale" type="range" value="75" min="30" max="96" step="1"></label>
-            <label class="bg-effect-control"><span class="bg-effect-control-heading"><span>窗口圆角</span><strong id="framedWindowRadiusValue">13</strong></span><input id="framedWindowRadius" type="range" value="13" min="0" max="30" step="1"></label>
+            <label class="bg-effect-control"><span class="bg-effect-control-heading"><span>窗口圆角</span><strong id="framedWindowRadiusValue">0</strong></span><input id="framedWindowRadius" type="range" value="0" min="0" max="30" step="1"></label>
+            <label class="framed-check"><input id="framedWindowShadow" type="checkbox">窗口阴影</label>
             <label class="framed-file-input">菜单栏软件名<input id="framedAppName" type="text" maxlength="24" placeholder="访达"></label>
           </section>
           <section class="collage-section">
@@ -945,7 +946,8 @@
   </div>
 
   <script src="./app.js?v=20261209-collage"></script>
+  <script src="./controls.js?v=20261223-controls1"></script>
   <script src="./collage.js?v=20261209-collage"></script>
-  <script src="./framed.js?v=20261222-official9"></script>
+  <script src="./framed.js?v=20261223-framed12"></script>
 </body>
 </html>

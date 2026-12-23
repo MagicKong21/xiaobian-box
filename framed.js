@@ -112,12 +112,16 @@ const framedWallpapers = {
   macos26: "./assets/wallpapers/macos-26-tahoe.jpg",
   macos15: "./assets/wallpapers/macos-15-sequoia.webp",
   windows11: "./assets/wallpapers/windows-11.jpg",
-  windows10: "./assets/wallpapers/windows-10.jpg",
+  // Windows 10 正式版自带的 img0.jpg 完整构图；windows-10.jpg 是裁过的宽条图，铺到屏幕上会显得放大。
+  windows10: "./assets/wallpapers/windows-10-full.jpg",
+  windowsxp: "./assets/wallpapers/windows-xp.jpg",
 };
 const FRAMED_APPLE_PATH = "M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701";
 const FRAMED_FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif';
+const FRAMED_APP_NAME_KEY = "xiaobian-box-framed-app-name";
 const framedState = {
   shot: null,
+  shotName: "",
   shotUrl: "",
   shotCrops: null,
   wallpaper: null,
@@ -148,21 +152,8 @@ function framedCreateCanvas(width, height) {
   return { canvas, ctx };
 }
 
-function framedCreateXpWallpaper() {
-  const { canvas, ctx } = framedCreateCanvas(1200, 800);
-  const sky = ctx.createLinearGradient(0, 0, 0, 800);
-  sky.addColorStop(0, "#3d91d6");
-  sky.addColorStop(.56, "#a9dcf0");
-  sky.addColorStop(.57, "#5aa64c");
-  sky.addColorStop(1, "#17652d");
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, 1200, 800);
-  return canvas;
-}
-
 async function framedWallpaper(key) {
   if (key === "custom") return framedState.customWallpaper;
-  if (key === "windowsxp") return framedCreateXpWallpaper();
   return framedLoadImage(framedWallpapers[key]);
 }
 
@@ -411,29 +402,142 @@ function framedDrawDock(ctx, width, height, unit, icons) {
   ctx.restore();
 }
 
-function framedDrawTaskbar(ctx, width, height, system) {
-  const taskHeight = height * .068;
-  const taskY = height - taskHeight;
+// XP 任务栏实际高 30 像素，按 1080×720 左右的桌面比例换算。
+function framedTaskbarHeight(height, system) {
+  return height * (system === "windowsxp" ? 30 / 720 : .068);
+}
+
+// Windows XP 默认的蓝色 Luna 主题，按 30 高的坐标绘制。
+function framedDrawXpTaskbar(ctx, width, height) {
+  const taskHeight = framedTaskbarHeight(height, "windowsxp");
+  const unit = taskHeight / 30;
+  const logicalWidth = width / unit;
+  const font = 'Tahoma, "Segoe UI", sans-serif';
   ctx.save();
+  ctx.translate(0, height - taskHeight);
+  ctx.scale(unit, unit);
+
+  ctx.fillStyle = framedGradient(ctx, 0, 0, 0, 30, [
+    [0, "#1f2f86"], [.03, "#3165c4"], [.06, "#3682e5"], [.1, "#4490e6"], [.12, "#3883e5"], [.15, "#2b71e0"],
+    [.18, "#2663da"], [.23, "#2258d5"], [.38, "#2157d6"], [.54, "#245ddb"], [.86, "#2562df"], [.92, "#2158d4"],
+    [.95, "#1d4ec0"], [1, "#1941a5"],
+  ]);
+  ctx.fillRect(0, 0, logicalWidth, 30);
+
+  // 开始按钮：左侧贴边，右侧是鼓出去的弧线
+  const start = new Path2D("M0 0H88C95 1 98 8 98 15C98 23 95 29 88 30H0Z");
+  ctx.save();
+  ctx.shadowColor = "rgba(5, 20, 80, .75)";
+  ctx.shadowBlur = 4 * unit;
+  ctx.shadowOffsetX = 1.5 * unit;
+  ctx.fillStyle = "#3b963b";
+  ctx.fill(start);
+  ctx.restore();
+  ctx.save();
+  ctx.clip(start);
+  ctx.fillStyle = framedGradient(ctx, 0, 0, 0, 30, [
+    [0, "#2c6e2c"], [.05, "#61a961"], [.11, "#8fd08d"], [.17, "#62b25f"], [.28, "#41993f"], [.5, "#388f37"],
+    [.75, "#3c9a3b"], [.88, "#44a543"], [.95, "#358535"], [1, "#205c20"],
+  ]);
+  ctx.fillRect(0, 0, 98, 30);
+  ctx.fillStyle = framedGradient(ctx, 78, 0, 98, 0, [[0, "rgba(16, 66, 16, 0)"], [.7, "rgba(16, 66, 16, .18)"], [1, "rgba(16, 66, 16, .7)"]]);
+  ctx.fillRect(78, 0, 20, 30);
+  ctx.restore();
+
+  // 四色旗：四块带波浪边的色块，整体略微倾斜
+  ctx.save();
+  ctx.translate(9.5, 5.6);
+  ctx.transform(1, 0, -.12, 1, 2.2, 0);
+  ctx.shadowColor = "rgba(0, 0, 0, .5)";
+  ctx.shadowBlur = 1.6 * unit;
+  ctx.shadowOffsetX = .8 * unit;
+  ctx.shadowOffsetY = .8 * unit;
+  [
+    ["M0 2.1C2.8 .3 5.6 .3 8.5 1.9V9C5.6 7.4 2.8 7.4 0 9.2Z", "#ff9a6b", "#e5401c"],
+    ["M9.7 2.5C12.6 4.1 15.4 4.1 18.2 2.3V9.4C15.4 11.2 12.6 11.2 9.7 9.6Z", "#b5e07a", "#5da321"],
+    ["M0 10.5C2.8 8.7 5.6 8.7 8.5 10.3V17.4C5.6 15.8 2.8 15.8 0 17.6Z", "#9dc4ff", "#2f6fdd"],
+    ["M9.7 10.9C12.6 12.5 15.4 12.5 18.2 10.7V17.8C15.4 19.6 12.6 19.6 9.7 18Z", "#ffe58a", "#f5b50f"],
+  ].forEach(([path, light, dark]) => {
+    ctx.fillStyle = framedGradient(ctx, 0, 0, 18, 19, [[0, light], [1, dark]]);
+    ctx.fill(new Path2D(path));
+  });
+  ctx.restore();
+
+  ctx.save();
+  ctx.shadowColor = "rgba(0, 0, 0, .6)";
+  ctx.shadowBlur = 1.5 * unit;
+  ctx.shadowOffsetX = unit;
+  ctx.shadowOffsetY = unit;
+  ctx.fillStyle = "#fff";
+  ctx.textBaseline = "alphabetic";
+  ctx.font = `italic 700 18px "Franklin Gothic Medium", "Trebuchet MS", ${font}`;
+  ctx.fillText("start", 36, 20.6);
+  ctx.restore();
+
+  // 右侧通知区域
+  const trayWidth = 104;
+  const trayX = logicalWidth - trayWidth;
+  ctx.fillStyle = framedGradient(ctx, 0, 0, 0, 30, [
+    [0, "#0c59b9"], [.06, "#139ee9"], [.1, "#18b5f2"], [.14, "#139beb"], [.19, "#1290e8"], [.63, "#0d8dea"],
+    [.81, "#0d9ff1"], [.91, "#119be9"], [.94, "#1392e2"], [.97, "#137ed7"], [1, "#095bc9"],
+  ]);
+  ctx.fillRect(trayX, 0, trayWidth, 30);
+  ctx.fillStyle = "#1042af";
+  ctx.fillRect(trayX - 1, 0, 1, 30);
+  ctx.fillStyle = "rgba(90, 210, 255, .75)";
+  ctx.fillRect(trayX, 1, 1, 28);
+
+  // 展开隐藏图标的圆形箭头，压在分界线上
+  ctx.fillStyle = framedGradient(ctx, trayX - 8, 7, trayX + 8, 23, [[0, "#6fb6ff"], [.5, "#2b7be6"], [1, "#0f4fc0"]]);
+  ctx.beginPath();
+  ctx.arc(trayX, 15, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255, 255, 255, .55)";
+  ctx.lineWidth = .8;
+  ctx.stroke();
+  ctx.strokeStyle = "#fff";
+  ctx.lineWidth = 1.8;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.stroke(new Path2D(`M${trayX + 1.6} 11.4L${trayX - 2} 15L${trayX + 1.6} 18.6`));
+
+  // 网络（两台小显示器）
+  [[trayX + 16, 8], [trayX + 21, 12.5]].forEach(([x, y]) => {
+    ctx.fillStyle = "#e9edf2";
+    ctx.fillRect(x, y, 10, 7.6);
+    ctx.fillStyle = "#123a8c";
+    ctx.fillRect(x + 1.2, y + 1.2, 7.6, 5);
+    ctx.fillStyle = "#c3cad4";
+    ctx.fillRect(x + 2.5, y + 7.6, 5, 1.4);
+  });
+  // 音量
+  ctx.fillStyle = "#e9edf2";
+  ctx.fill(new Path2D(`M${trayX + 37} 12.6h3.2l4.3-4v12.8l-4.3-4h-3.2z`));
+  ctx.strokeStyle = "#e9edf2";
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.arc(trayX + 44.5, 15, 3.4, -.9, .9);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(trayX + 44.5, 15, 6, -.9, .9);
+  ctx.stroke();
+
+  ctx.fillStyle = "#fff";
+  ctx.font = `400 11px ${font}`;
+  ctx.textAlign = "right";
+  ctx.textBaseline = "middle";
+  ctx.fillText("9:41 AM", logicalWidth - 8, 15.5);
+  ctx.restore();
+}
+
+function framedDrawTaskbar(ctx, width, height, system) {
   if (system === "windowsxp") {
-    ctx.fillStyle = "#245edb";
-    ctx.fillRect(0, taskY, width, taskHeight);
-    ctx.fillStyle = "#3c9b35";
-    framedRoundRect(ctx, 0, taskY, taskHeight * 2.65, taskHeight, taskHeight * .45);
-    ctx.fill();
-    ctx.fillStyle = "#fff";
-    ctx.font = `italic 700 ${Math.max(13, Math.round(taskHeight * .5))}px sans-serif`;
-    ctx.textBaseline = "middle";
-    ctx.fillText("start", taskHeight * .42, taskY + taskHeight / 2);
-    ctx.fillStyle = "#168de2";
-    ctx.fillRect(width - taskHeight * 2.8, taskY, taskHeight * 2.8, taskHeight);
-    ctx.fillStyle = "#fff";
-    ctx.font = `500 ${Math.max(11, Math.round(taskHeight * .4))}px sans-serif`;
-    ctx.fillText("9:41", width - taskHeight * 2.45, taskY + taskHeight / 2);
-    ctx.restore();
+    framedDrawXpTaskbar(ctx, width, height);
     return;
   }
-
+  const taskHeight = framedTaskbarHeight(height, system);
+  const taskY = height - taskHeight;
+  ctx.save();
   // 任务栏内部按 48 高的坐标绘制，与 Windows 实际尺寸对应。
   const is11 = system === "windows11";
   const unit = taskHeight / 48;
@@ -488,8 +592,8 @@ function framedDrawTaskbar(ctx, width, height, system) {
 
 // ---------- 屏幕内容 ----------
 
-function framedDrawScreenshotWindow(ctx, shot, crop, x, y, width, height, radius, unit) {
-  // 先把圆角窗口单独画好，再整体投影，这样带透明圆角的截图也不会露出白底。
+function framedDrawScreenshotWindow(ctx, shot, crop, x, y, width, height, radius, unit, hasShadow) {
+  // 先把圆角窗口单独画好，再按需整体投影，这样带透明圆角的截图也不会露出白底。
   const layer = framedCreateCanvas(width, height);
   framedRoundRect(layer.ctx, 0, 0, layer.canvas.width, layer.canvas.height, radius);
   layer.ctx.clip();
@@ -497,6 +601,10 @@ function framedDrawScreenshotWindow(ctx, shot, crop, x, y, width, height, radius
 
   const left = Math.round(x);
   const top = Math.round(y);
+  if (!hasShadow) {
+    ctx.drawImage(layer.canvas, left, top);
+    return;
+  }
   ctx.save();
   ctx.shadowColor = "rgba(0, 6, 30, .42)";
   ctx.shadowBlur = 34 * unit;
@@ -535,7 +643,7 @@ function framedDrawLaptopScreen(ctx, width, height, options) {
   }
   const isWindows = system.startsWith("windows");
   const areaTop = isWindows ? 14 * unit : 35 * unit;
-  const areaBottom = height - (isWindows ? height * .068 + 14 * unit : 54 * unit);
+  const areaBottom = height - (isWindows ? framedTaskbarHeight(height, system) + 14 * unit : 54 * unit);
   const scale = Math.min(width * options.windowScale / crop.width, (areaBottom - areaTop) / crop.height);
   const windowWidth = crop.width * scale;
   const windowHeight = crop.height * scale;
@@ -550,7 +658,7 @@ function framedDrawLaptopScreen(ctx, width, height, options) {
   framedDrawScreenshotWindow(
     ctx, shot, crop,
     (width - windowWidth) / 2, windowY, windowWidth, windowHeight,
-    options.windowRadius * unit, unit
+    options.windowRadius * unit, unit, options.windowShadow
   );
 }
 
@@ -763,6 +871,7 @@ async function framedRender() {
     appName: $("#framedAppName").value.trim() || "访达",
     windowScale: Number($("#framedWindowScale").value) / 100,
     windowRadius: Number($("#framedWindowRadius").value),
+    windowShadow: $("#framedWindowShadow").checked,
   });
 
   const body = framedCreateCanvas(deviceWidth, deviceHeight);
@@ -815,6 +924,7 @@ async function framedRender() {
   ctx.drawImage(body.canvas, marginX, marginTop);
   ctx.restore();
 
+  $("#framedPreview").classList.add("has-image");
   $("#framedEmpty").hidden = true;
   $("#framedExport").disabled = false;
   const kind = backdrop === "transparent" ? "透明底 PNG" : " PNG";
@@ -856,11 +966,15 @@ async function framedLoadScreenshotFile(file) {
     framedState.shotCrops = framedMeasureShot(image);
     framedState.shot = image;
     framedState.shotUrl = url;
+    framedState.shotName = file.name;
     framedRender();
     return true;
   } catch (error) {
     imageModuleStatusText("framed", "图片读取失败，请换一张图片");
     return false;
+  } finally {
+    // 粘贴、拖入的截图也显示文件名；读取失败时恢复为当前这张的名字。
+    setFileBoxName($("#framedFile"), framedState.shotName);
   }
 }
 
@@ -872,7 +986,21 @@ function framedImportClipboard(event) {
   return true;
 }
 
+// 菜单栏软件名保存在本机浏览器里，刷新或重开页面后保持不变，直到再次修改。
+function framedBindAppNameMemory() {
+  const input = $("#framedAppName");
+  try {
+    input.value = localStorage.getItem(FRAMED_APP_NAME_KEY) || "";
+  } catch (error) { /* 浏览器禁用存储时只是不记忆 */ }
+  input.addEventListener("input", () => {
+    try {
+      localStorage.setItem(FRAMED_APP_NAME_KEY, input.value);
+    } catch (error) { /* 同上 */ }
+  });
+}
+
 function bindFramedScreenshot() {
+  framedBindAppNameMemory();
   $("#framedEmptyImport").onclick = () => $("#framedFile").click();
   $("#framedFile").onchange = async event => {
     const file = event.target.files[0];
@@ -895,7 +1023,7 @@ function bindFramedScreenshot() {
     }
   };
   $("#framedSystem").onchange = framedSetWallpaper;
-  ["#framedDevice", "#framedFit", "#framedTrim", "#framedBackdrop", "#framedShadow"].forEach(selector => {
+  ["#framedDevice", "#framedFit", "#framedTrim", "#framedBackdrop", "#framedShadow", "#framedWindowShadow"].forEach(selector => {
     $(selector).onchange = framedScheduleRender;
   });
   ["#framedAppName", "#framedWindowScale", "#framedWindowRadius", "#framedBackdropColor"].forEach(selector => {
