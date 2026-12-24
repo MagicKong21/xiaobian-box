@@ -131,11 +131,17 @@ let bgContextMaterialIndex = -1;
 let bgContextMaterialIndexes = [];
 // 画布右键菜单可能作用于「前景图 + 标注」的组合选择，不能只记素材索引。
 let bgContextSelection = null;
-let bgMaterialStackSequence = 0;
+// 右键菜单「上移 / 下移一层」作用的图层（素材或标注），格式见 bgStackKeys。
+let bgContextStackKey = "";
+let bgMaterialIdSequence = 0;
+let bgMaterialListSignature = "";
+// 主画布上一次画了哪些图层：标注之下的部分画在主画布，其余画在标注层。
+let bgRenderedBaseKey = "";
 const bgRenderControllers = new WeakMap();
 const blueBgLayerSurfaceCache = new WeakMap();
 
-// —— 画布标签页：每个标签一份独立画布与标注状态，素材库全局共享 ——
+// —— 画布标签页：每个标签一份独立的画布、标注状态和素材库 ——
+// 当前标签的素材放在全局 bgMaterials 里，切走时存回 tab.materials。
 const BG_TAB_LIMIT = 7;
 const bgTabList = [];
 let activeBgTabId = null;
@@ -162,6 +168,7 @@ function createBgTab({ activate = true } = {}) {
     seq: bgTabSequence,
     canvas: createBgCanvasState(),
     annotation: createAnnotationState("bg"),
+    materials: [],
     history: [],
     historyIndex: -1,
   };
@@ -176,7 +183,11 @@ function closeBgTab(tabId) {
   const index = bgTabList.findIndex(tab => tab.id === tabId);
   if (index < 0) return;
   const wasActive = bgTabList[index].id === activeBgTabId;
-  bgTabList.splice(index, 1);
+  const [closedTab] = bgTabList.splice(index, 1);
+  releaseBgTabMaterials(
+    wasActive ? bgMaterials : closedTab.materials,
+    wasActive ? bgHistory : closedTab.history
+  );
   if (!bgTabList.length) {
     activeBgTabId = null;
     createBgTab();
@@ -190,6 +201,27 @@ function closeBgTab(tabId) {
   renderBgTabs();
 }
 
+// 素材库跟着画布走：画布关闭后没有别处会再用到这些预览图，释放内存。
+function releaseBgTabMaterials(materials, history) {
+  const urls = new Set();
+  [materials, ...history.map(entry => entry.snapshot.materials)].forEach(list => {
+    list.forEach(material => {
+      if (material.previewUrl) urls.add(material.previewUrl);
+    });
+  });
+  urls.forEach(url => URL.revokeObjectURL(url));
+}
+
+// 导入等异步操作期间用户可能切走：回到发起操作的画布再继续，
+// 避免图片落进别的画布。画布已关闭时返回 false。
+async function returnToBgTab(tabId) {
+  if (activeBgTabId === tabId) return true;
+  if (!bgTabList.some(tab => tab.id === tabId)) return false;
+  switchBgTab(tabId);
+  await ensureUnifiedBgBackground(null, blueBgState, { preserveCanvasSize: true });
+  return activeBgTabId === tabId;
+}
+
 function switchBgTab(tabId, { renderTabs = true } = {}) {
   cancelBgCrop();
   const target = bgTabList.find(tab => tab.id === tabId);
@@ -200,6 +232,7 @@ function switchBgTab(tabId, { renderTabs = true } = {}) {
   }
   const previous = currentBgTab();
   if (previous) {
+    previous.materials = bgMaterials;
     previous.history = bgHistory;
     previous.historyIndex = bgHistoryIndex;
     // 记下离开时的视图位置，切回来时一并还原。
@@ -210,11 +243,14 @@ function switchBgTab(tabId, { renderTabs = true } = {}) {
   activeBgTabId = target.id;
   blueBgState = target.canvas;
   bgAnnotationState = target.annotation;
+  bgMaterials = target.materials;
   bgHistory = target.history;
   bgHistoryIndex = target.historyIndex;
   annotationState = bgAnnotationState;
+  hideBlueBgContextMenu();
   resetBgCanvasCursor();
   if (renderTabs) renderBgTabs();
+  renderBgMaterialList();
   $("#blueBgEditor").hidden = false;
   $("#bgPreview").hidden = true;
   syncBgBackgroundInputs();
@@ -238,7 +274,9 @@ function switchBgTab(tabId, { renderTabs = true } = {}) {
         stage.scrollTop = target.canvas.scrollTop || 0;
       });
       if (!blueBgState.layers.length) {
-        blueBgStatus("当前画布为空：点击左侧素材库图片加入，或导入新图片。");
+        blueBgStatus(bgMaterials.length
+          ? "当前画布为空：点击左侧素材库图片加入，或导入新图片。"
+          : "当前画布为空：请先导入图片。");
       } else {
         blueBgStatus(
           `画布缩放 ${Math.round(target.canvas.zoom * 100)}% · 共 ${blueBgState.layers.length} 张图片`
@@ -583,7 +621,7 @@ function createImageEditorState() {
     scrollLeft: 0,
     scrollTop: 0,
     secondImage: null,
-    sourceBgMaterialIndex: null,
+    sourceBgMaterialId: null,
     sourceBgLayerId: null,
     inpaintSize: 40,
     coverShape: "rect",
@@ -2625,6 +2663,118 @@ function blueBgHandles(layer) {
   ];
 }
 
+// —— 统一图层队列 ——
+// 素材（含未使用的）和标注共用 stackOrder 排层级，数字越大越靠上。
+// blueBgState.layers 与 bgAnnotationState.items 两个数组各自始终保持从下到上。
+function bgCanvasHasContent() {
+  return blueBgState.layers.length > 0 || bgAnnotationState.items.length > 0;
+}
+
+// 画布上实际要画的图层，从下到上；每项只有 layer 或 item 其中之一。
+function bgStackEntries() {
+  return [
+    ...blueBgState.layers.map(layer => ({
+      layer,
+      order: Number(bgMaterials[layer.materialIndex]?.stackOrder) || 0,
+    })),
+    ...bgAnnotationState.items.map(item => ({ item, order: Number(item.stackOrder) || 0 })),
+  ].sort((a, b) => a.order - b.order);
+}
+
+// 素材库的显示顺序，从上到下："material:素材索引" 或 "annotation:标注 id"。
+function bgStackKeys() {
+  return [
+    ...bgMaterials.map((material, index) => ({ key: `material:${index}`, order: Number(material.stackOrder) || 0 })),
+    ...bgAnnotationState.items.map(item => ({ key: `annotation:${item.id}`, order: Number(item.stackOrder) || 0 })),
+  ].sort((a, b) => b.order - a.order).map(entry => entry.key);
+}
+
+function bgStackTarget(key) {
+  const [kind, id] = String(key || "").split(":");
+  if (kind === "material") {
+    const material = bgMaterials[Number(id)];
+    if (!material) return null;
+    return { material, layer: blueBgState.layers.find(layer => layer.materialIndex === Number(id)) || null };
+  }
+  const item = bgAnnotationState.items.find(candidate => candidate.id === Number(id));
+  return kind === "annotation" && item ? { item } : null;
+}
+
+function nextBgStackOrder() {
+  return Math.max(
+    0,
+    ...bgMaterials.map(material => Number(material.stackOrder) || 0),
+    ...bgAnnotationState.items.map(item => Number(item.stackOrder) || 0)
+  ) + 1;
+}
+
+function syncBgStackArrays() {
+  const entries = bgStackEntries();
+  blueBgState.layers = entries.filter(entry => entry.layer).map(entry => entry.layer);
+  bgAnnotationState.items = entries.filter(entry => entry.item).map(entry => entry.item);
+}
+
+function setBgStackKeys(keys) {
+  keys.forEach((key, position) => {
+    const target = bgStackTarget(key);
+    if (target) (target.material || target.item).stackOrder = keys.length - position;
+  });
+  syncBgStackArrays();
+}
+
+// 最下面一个标注以下的图层画在主画布，从它开始往上（含更高的前景图）
+// 都画在标注层，这样拖动标注时不必重画整张主画布。
+function splitBgStack() {
+  const entries = bgStackEntries();
+  const firstAnnotation = entries.findIndex(entry => entry.item);
+  const splitAt = firstAnnotation < 0 ? entries.length : firstAnnotation;
+  return { base: entries.slice(0, splitAt), overlay: entries.slice(splitAt) };
+}
+
+function bgBaseKey(base) {
+  return `${activeBgTabId}|${base.map(entry => entry.layer.id).join(",")}`;
+}
+
+// 模糊和放大镜要读取「自己下方」的画面，把下方已画好的画布依次叠进快照。
+function refreshBgBackdrop(...sources) {
+  let snapshot = bgAnnotationState.image;
+  if (!(snapshot instanceof HTMLCanvasElement)) snapshot = document.createElement("canvas");
+  snapshot.width = sources[0].width;
+  snapshot.height = sources[0].height;
+  const ctx = snapshot.getContext("2d");
+  sources.forEach(source => ctx.drawImage(source, 0, 0));
+  bgAnnotationState.image = snapshot;
+}
+
+// mirrorCtx：导出倍率不是 1 时，同步画一份画布原尺寸的副本供快照读取。
+function paintBgStackEntries(ctx, entries, refreshBackdrop = null, mirrorCtx = null) {
+  withAnnotationState(bgAnnotationState, () => {
+    entries.forEach(({ layer, item }) => {
+      if (item && ["blur", "magnifier"].includes(item.type)) refreshBackdrop?.();
+      [ctx, mirrorCtx].filter(Boolean).forEach(target => {
+        if (layer) drawBlueBgLayer(target, layer);
+        else drawAnnotationItem(target, item, false);
+      });
+    });
+  });
+}
+
+function pointInBgLayerImage(layer, point) {
+  return point.x >= layer.x && point.x <= layer.x + layer.width &&
+    point.y >= layer.y && point.y <= layer.y + layer.height;
+}
+
+// 指针下最上面的图层。先按图片本体判断，都没点中再放宽到前景图的阴影范围，
+// 免得上层图片的阴影挡住旁边看得见的标注。
+function bgStackHitAt(point) {
+  return withAnnotationState(bgAnnotationState, () => {
+    const entries = bgStackEntries().reverse();
+    return entries.find(({ layer, item }) => (
+      item ? pointInAnnotationItem(item, point) : pointInBgLayerImage(layer, point)
+    )) || entries.find(({ layer }) => layer && blueBgPointInLayer(layer, point)) || null;
+  });
+}
+
 function renderBlueBgCanvas(forExport = false, targetCanvas = blueBgCanvas()) {
   if (!blueBgState.canvasWidth || !blueBgState.canvasHeight) {
     if (!forExport) {
@@ -2638,8 +2788,9 @@ function renderBlueBgCanvas(forExport = false, targetCanvas = blueBgCanvas()) {
   targetCanvas.height = blueBgState.canvasHeight;
   const ctx = targetCanvas.getContext("2d");
   ctx.clearRect(0, 0, targetCanvas.width, targetCanvas.height);
-  if (!blueBgState.layers.length && !forExport) {
+  if (!bgCanvasHasContent() && !forExport) {
     blueBgState.snapGuides = { vertical: [], horizontal: [] };
+    bgRenderedBaseKey = "";
     $("#bgAnnotationCanvas").hidden = true;
     syncCanvasSelectionOverlays(
       $("#blueBgStage"), targetCanvas, $("#blueBgSelectionOverlay"), []
@@ -2647,21 +2798,19 @@ function renderBlueBgCanvas(forExport = false, targetCanvas = blueBgCanvas()) {
     return;
   }
   drawUnifiedBackground(ctx, targetCanvas);
-  blueBgState.layers.forEach(layer => drawBlueBgLayer(ctx, layer));
-  syncBgAnnotationSource(targetCanvas);
   if (forExport) {
-    withAnnotationState(bgAnnotationState, () => {
-      bgAnnotationState.items.forEach(item => drawAnnotationItem(ctx, item, false));
-    });
+    paintBgStackEntries(ctx, bgStackEntries(), () => refreshBgBackdrop(targetCanvas));
     return;
   }
-  if (bgCrop.active) drawBgCropOverlay(ctx, targetCanvas);
-  drawCanvasSnapGuides(ctx, targetCanvas, blueBgState.snapGuides);
+  const { base } = splitBgStack();
+  bgRenderedBaseKey = bgBaseKey(base);
+  paintBgStackEntries(ctx, base);
+  syncBgAnnotationSource(targetCanvas);
   const annotating = blueBgState.toolMode === "annotation";
   const marqueeActive = blueBgState.interaction?.mode === "marquee";
   const annotationSelected = bgAnnotationState.selectedId !== null || bgAnnotationState.selectedIds.length > 0;
   $("#blueBgStage").classList.toggle("is-annotating", annotating);
-  $("#bgAnnotationCanvas").hidden = !blueBgState.layers.length;
+  $("#bgAnnotationCanvas").hidden = false;
   withAnnotationState(bgAnnotationState, () => renderAnnotationCanvas(
     !marqueeActive && (annotating || annotationSelected)
   ));
@@ -2700,15 +2849,7 @@ function syncBgAnnotationBox(canvas = blueBgCanvas()) {
 
 function syncBgAnnotationSource(sourceCanvas = blueBgCanvas()) {
   if (!sourceCanvas?.width || !sourceCanvas?.height) return;
-  let snapshot = bgAnnotationState.image;
-  if (!(snapshot instanceof HTMLCanvasElement)) snapshot = document.createElement("canvas");
-  snapshot.width = sourceCanvas.width;
-  snapshot.height = sourceCanvas.height;
-  snapshot.getContext("2d").drawImage(sourceCanvas, 0, 0);
-  bgAnnotationState.image = snapshot;
-  // 导出等场景传入的是临时合成画布，只更新快照，绝不触碰屏幕上的
-  // 标注层；重设画布尺寸会清空已绘制内容，导致导出后标注“消失”。
-  if (sourceCanvas !== blueBgCanvas()) return;
+  refreshBgBackdrop(sourceCanvas);
   const overlay = $("#bgAnnotationCanvas");
   // 仅在尺寸真的变化时才重设尺寸，避免无谓清空标注层。
   if (overlay.width !== sourceCanvas.width) overlay.width = sourceCanvas.width;
@@ -2841,7 +2982,6 @@ async function selectUnifiedBgMaterial(index, additive = false) {
   if (!layer) {
     await addBlueBgFiles([material.file]);
     layer = blueBgState.layers.find(item => item.materialIndex === index);
-    syncBlueBgLayersToMaterialOrder();
   }
   if (!layer) return;
   annotationState = bgAnnotationState;
@@ -3475,10 +3615,11 @@ function syncBgEffectToolbar() {
   const selectedItems = blueprint ? selectedBlueBgLayers() : selectedDefaultBgMaterials();
   const selected = selectedItems[0] || null;
   const disabled = !selected;
-  const canvasZoomDisabled = $("#blueBgEditor").hidden || !blueBgState.layers.length;
+  const canvasZoomDisabled = $("#blueBgEditor").hidden || !bgCanvasHasContent();
   const toolbar = $("#bgEffectToolbar");
   toolbar.classList.toggle("is-disabled", disabled);
-  $("#bgDeleteSelected").disabled = disabled;
+  $("#bgDeleteSelected").disabled = disabled &&
+    bgAnnotationState.selectedId === null && !bgAnnotationState.selectedIds.length;
   $("#bgEffectShadow").disabled = disabled;
   $("#bgEffectRound").disabled = disabled;
   $("#bgEffectRoundRadius").disabled = disabled || selectedItems.every(item => !item.round);
@@ -3530,7 +3671,7 @@ function updateBlueBgControls() {
   if (blueBgState.inspectorMode === "effects" && !selectedLayers.length) {
     setBgInspectorMode("background");
   }
-  $("#blueBgStage").classList.toggle("has-layers", blueBgState.layers.length > 0);
+  $("#blueBgStage").classList.toggle("has-layers", bgCanvasHasContent());
   $("#bgViewMode").disabled = false;
   $("#bgViewMode").classList.toggle("active", blueBgState.inspectorMode === "background");
   $("#bgBackgroundButton").disabled = !selectedLayers.length;
@@ -3540,7 +3681,6 @@ function updateBlueBgControls() {
   );
   withAnnotationState(bgAnnotationState, updateBgAnnotationControls);
   syncBgEffectToolbar();
-  renderBgMaterialList();
   updateBgExportState();
 }
 
@@ -3613,7 +3753,7 @@ function shiftBgAnnotationInteraction(offsetX, offsetY) {
 }
 
 function expandTransparentBlueBgCanvas() {
-  if (blueBgState.backgroundType !== "transparent" || !blueBgState.layers.length) return false;
+  if (blueBgState.backgroundType !== "transparent" || !bgCanvasHasContent()) return false;
   const canvas = blueBgCanvas();
   const bounds = blueBgTransparentExportBounds();
   if (!bounds) return false;
@@ -3663,6 +3803,10 @@ async function addBlueBgFiles(fileList, reset = false) {
   cancelBgCrop();
   const files = Array.from(fileList || []);
   if (!files.length) return;
+  const tabId = activeBgTabId;
+  const loadedFiles = [];
+  for (const file of files) loadedFiles.push({ file, ...await loadBlueBgFile(file) });
+  if (!await returnToBgTab(tabId)) return;
   if (reset) {
     blueBgState.layers = [];
     blueBgState.selectedId = null;
@@ -3677,12 +3821,11 @@ async function addBlueBgFiles(fileList, reset = false) {
     bgAnnotationState.nextNumber = 1;
     bgAnnotationState.numberSize = ANNOTATION_NUMBER_SIZE;
   }
-  for (const file of files) {
-    const { image, fileName } = await loadBlueBgFile(file);
+  for (const { file, image, fileName } of loadedFiles) {
     // 拖拽、粘贴等入口可能绕过首图预览流程。首张图进入统一画布时，
     // 在计算 fit 之前先建立默认画布比例，后续不同比例图片只增加图层，
     // 不再改变已有图层的坐标系。
-    if (!blueBgState.layers.length && blueBgState.aspectMode === "default") {
+    if (!bgCanvasHasContent() && blueBgState.aspectMode === "default") {
       updateUnifiedBgCanvasSize(image, blueBgState);
     }
     const materialIndex = bgMaterials.findIndex(candidate => candidate.file === file);
@@ -3726,6 +3869,8 @@ async function addBlueBgFiles(fileList, reset = false) {
     blueBgState.selectedId = layer.id;
     blueBgState.selectedIds = [];
   }
+  // 重新启用的旧素材要回到它在素材库里的层级，而不是一律放到最上面。
+  syncBgStackArrays();
   blueBgState.toolMode = "move";
   setBgInspectorMode("effects");
   updateBlueBgControls();
@@ -3820,7 +3965,7 @@ function blueBgPointerDown(event) {
   const point = blueBgPointerPosition(event);
   const selectedLayers = selectedBlueBgLayers();
   const hadSelection = selectedLayers.length > 0;
-  const layer = [...blueBgState.layers].reverse().find(candidate => blueBgPointInLayer(candidate, point));
+  const layer = bgStackHitAt(point)?.layer || null;
   const multiKey = event.metaKey || event.ctrlKey;
   if (multiKey) {
     if (layer) {
@@ -4159,8 +4304,7 @@ function bgAnnotationHitAtEvent(event) {
     const point = annotationPointerPosition(event);
     const selected = selectedAnnotationItems();
     const handle = [...selected].reverse().some(item => Boolean(hitAnnotationHandle(item, point)));
-    const item = [...annotationState.items].reverse().some(candidate => pointInAnnotationItem(candidate, point));
-    return handle || item;
+    return handle || Boolean(topAnnotationAtPoint(point));
   });
 }
 
@@ -4177,7 +4321,7 @@ function blueBgLayerHitAtEvent(event) {
   if (!blueBgState.layers.length) return false;
   const point = blueBgPointerPosition(event);
   return selectedBlueBgLayers().some(layer => Boolean(blueBgHitHandle(layer, point))) ||
-    [...blueBgState.layers].reverse().some(layer => blueBgPointInLayer(layer, point));
+    Boolean(bgStackHitAt(point)?.layer);
 }
 
 function startCombinedBgSelectionMove(event) {
@@ -4385,6 +4529,7 @@ function hideBlueBgContextMenu() {
   bgContextMaterialIndex = -1;
   bgContextMaterialIndexes = [];
   bgContextSelection = null;
+  bgContextStackKey = "";
 }
 
 function blueBgAnnotationAtEvent(event) {
@@ -4396,9 +4541,7 @@ function blueBgAnnotationAtEvent(event) {
       .reverse()
       .find(item => Boolean(hitAnnotationHandle(item, point)));
     if (selectedHandle) return selectedHandle;
-    return [...bgAnnotationState.items]
-      .reverse()
-      .find(item => pointInAnnotationItem(item, point)) || null;
+    return topAnnotationAtPoint(point);
   });
 }
 
@@ -4412,14 +4555,14 @@ function blueBgContextMenu(event) {
   if ((!blueBgState.layers.length && !bgAnnotationState.items.length) ||
       !pointInsideCanvasClientRect(event, canvas)) return;
   const point = blueBgPointerPosition(event);
-  // 标注层在主画布上方，标注和图片重叠时优先把右键交给标注对象。
+  // 标注和图片重叠时，右键作用于看得见的最上面那一层。
   const annotation = blueBgAnnotationAtEvent(event);
   if (annotation) {
     event.preventDefault();
     showBlueBgContextMenuForAnnotation(annotation, event.clientX, event.clientY);
     return;
   }
-  const layer = [...blueBgState.layers].reverse().find(candidate => blueBgPointInLayer(candidate, point));
+  const layer = bgStackHitAt(point)?.layer;
   if (!layer) return;
   event.preventDefault();
   showBlueBgContextMenuForLayer(layer, event.clientX, event.clientY, { source: "canvas" });
@@ -4458,6 +4601,7 @@ function showBlueBgContextMenuForAnnotation(item, clientX, clientY) {
     contextType: "canvas",
     batch,
     selection,
+    stackKey: `annotation:${item.id}`,
   });
 }
 
@@ -4495,6 +4639,7 @@ function showBlueBgContextMenuForMaterial(materialIndex, clientX, clientY, {
   contextType = "material",
   batch = false,
   selection = null,
+  stackKey = `material:${materialIndex}`,
 } = {}) {
   const material = bgMaterials[materialIndex];
   if (!material && contextType === "material") return;
@@ -4507,8 +4652,8 @@ function showBlueBgContextMenuForMaterial(materialIndex, clientX, clientY, {
     renderBlueBgCanvas();
   }
   const menu = $("#blueBgContextMenu");
-  const order = orderedBgMaterialIndexes();
-  const position = order.indexOf(materialIndex);
+  const order = bgStackKeys();
+  const position = order.indexOf(stackKey);
   const currentSelection = selection || currentBgCanvasSelection();
   // 多选时菜单只保留「删除」，其余三项置灰，避免只对一张生效的层级 / 编辑操作。
   const group = contextType === "material" && batch
@@ -4525,9 +4670,9 @@ function showBlueBgContextMenuForMaterial(materialIndex, clientX, clientY, {
     layerIds: [...currentSelection.layerIds],
     annotationIds: [...currentSelection.annotationIds],
   };
-  const hasMaterial = Boolean(material);
-  $("#blueBgMoveUp").disabled = grouped || !hasMaterial || position <= 0;
-  $("#blueBgMoveDown").disabled = grouped || !hasMaterial || position < 0 || position === order.length - 1;
+  bgContextStackKey = stackKey;
+  $("#blueBgMoveUp").disabled = grouped || position <= 0;
+  $("#blueBgMoveDown").disabled = grouped || position < 0 || position === order.length - 1;
   $("#blueBgEditSelected").disabled = grouped || !material?.file;
   $("#blueBgDeleteMaterial").disabled = false;
   menu.style.left = `${Math.min(clientX, window.innerWidth - 160)}px`;
@@ -4610,72 +4755,68 @@ async function removeCustomBgChoice() {
   await applyBgBackgroundFromTiles();
 }
 
-function orderedBgMaterialIndexes() {
-  return bgMaterials
-    .map((material, index) => ({ material, index }))
-    .sort((a, b) => (Number(b.material.stackOrder) || 0) - (Number(a.material.stackOrder) || 0))
-    .map(item => item.index);
-}
-
-function normalizeBgMaterialStackOrder(order) {
-  order.forEach((materialIndex, position) => {
-    if (bgMaterials[materialIndex]) bgMaterials[materialIndex].stackOrder = order.length - position;
-  });
-  bgMaterialStackSequence = order.length + 1;
-}
-
-function syncBlueBgLayersToMaterialOrder() {
-  const order = orderedBgMaterialIndexes();
-  const layersByMaterial = new Map(
-    blueBgState.layers
-      .filter(layer => Number.isInteger(layer.materialIndex))
-      .map(layer => [layer.materialIndex, layer])
-  );
-  const orderedLayers = order.map(index => layersByMaterial.get(index)).filter(Boolean).reverse();
-  const orderedIds = new Set(orderedLayers.map(layer => layer.id));
-  blueBgState.layers = [
-    ...blueBgState.layers.filter(layer => !orderedIds.has(layer.id)),
-    ...orderedLayers,
-  ];
-}
-
-function applyBgMaterialOrder(order, selectedIndex, message = "已更新素材与前景图层级。") {
-  normalizeBgMaterialStackOrder(order);
-  syncBlueBgLayersToMaterialOrder();
-  bgContextMaterialIndex = selectedIndex;
-  const selectedLayer = blueBgState.layers.find(layer => layer.materialIndex === selectedIndex);
-  if (selectedLayer) {
-    blueBgState.selectedId = selectedLayer.id;
-    blueBgState.selectedIds = [];
-  }
+function applyBgStackOrder(keys, movedKey, message) {
+  cancelBgCrop();
+  setBgStackKeys(keys);
+  const moved = bgStackTarget(movedKey);
+  if (moved?.layer || moved?.item) selectBgStackTarget(moved);
   hideBlueBgContextMenu();
   updateBlueBgControls();
-  renderBgMaterialList();
   renderBlueBgCanvas();
   pushBgHistory();
   blueBgStatus(message);
 }
 
-function moveContextBgMaterial(direction) {
-  const order = orderedBgMaterialIndexes();
-  const position = order.indexOf(bgContextMaterialIndex);
-  const nextPosition = position + (direction > 0 ? -1 : 1);
-  if (position < 0 || nextPosition < 0 || nextPosition >= order.length) return;
-  [order[position], order[nextPosition]] = [order[nextPosition], order[position]];
-  applyBgMaterialOrder(
-    order,
-    bgContextMaterialIndex,
-    direction > 0 ? "所选素材已上移一层。" : "所选素材已下移一层。"
-  );
+function selectBgStackTarget({ layer = null, item = null }) {
+  clearAllBgCanvasSelections();
+  blueBgState.selectedId = layer?.id ?? null;
+  bgAnnotationState.selectedId = item?.id ?? null;
+  bgAnnotationState.mode = "view";
+  setBgPointModeAfterSelection(layer ? 1 : 0, item ? 1 : 0);
 }
 
-function reorderBgMaterial(sourceIndex, targetIndex, placement) {
-  if (sourceIndex === targetIndex) return;
-  const order = orderedBgMaterialIndexes().filter(index => index !== sourceIndex);
-  const targetPosition = order.indexOf(targetIndex);
+function moveContextBgLayer(direction) {
+  const keys = bgStackKeys();
+  const movedKey = bgContextStackKey;
+  const position = keys.indexOf(movedKey);
+  const nextPosition = position + (direction > 0 ? -1 : 1);
+  if (position < 0 || nextPosition < 0 || nextPosition >= keys.length) return;
+  [keys[position], keys[nextPosition]] = [keys[nextPosition], keys[position]];
+  applyBgStackOrder(keys, movedKey, direction > 0 ? "所选图层已上移一层。" : "所选图层已下移一层。");
+}
+
+function reorderBgStack(sourceKey, targetKey, placement) {
+  if (sourceKey === targetKey) return;
+  const keys = bgStackKeys().filter(key => key !== sourceKey);
+  const targetPosition = keys.indexOf(targetKey);
   if (targetPosition < 0) return;
-  order.splice(targetPosition + (placement === "after" ? 1 : 0), 0, sourceIndex);
-  applyBgMaterialOrder(order, sourceIndex, "已按素材库顺序更新前景图层级。");
+  keys.splice(targetPosition + (placement === "after" ? 1 : 0), 0, sourceKey);
+  applyBgStackOrder(keys, sourceKey, "已按素材库顺序更新图层层级。");
+}
+
+// 点素材库里的标注卡片：选中画布上对应的标注；按住 Ctrl／⌘ 可多选。
+function selectBgAnnotationLayer(itemId, additive = false) {
+  cancelBgCrop();
+  const item = bgAnnotationState.items.find(candidate => candidate.id === itemId);
+  if (!item) return;
+  annotationState = bgAnnotationState;
+  if (!additive) {
+    selectBgStackTarget({ item });
+  } else {
+    const ids = new Set(selectedAnnotationItems().map(candidate => candidate.id));
+    if (ids.has(itemId)) ids.delete(itemId);
+    else ids.add(itemId);
+    bgAnnotationState.selectedIds = [...ids];
+    bgAnnotationState.selectedId = bgAnnotationState.selectedIds.at(-1) ?? null;
+    bgAnnotationState.selectedPart = null;
+    bgAnnotationState.interaction = null;
+    bgAnnotationState.mode = "view";
+    setBgPointModeAfterSelection(selectedBlueBgLayers().length, ids.size);
+  }
+  updateBlueBgControls();
+  renderBlueBgCanvas();
+  // 焦点交给画布，选中后可直接按 Delete 删除或用方向键微调。
+  $("#blueBgStage").focus({ preventScroll: true });
 }
 
 async function openSelectedBlueBgLayerInEditor() {
@@ -4688,11 +4829,11 @@ async function openSelectedBlueBgLayerInEditor() {
   const layer = blueBgState.layers.find(item => item.materialIndex === materialIndex) || null;
   hideBlueBgContextMenu();
   showTab("imageEditor");
-  await loadImageEditorFile(material.file, { materialIndex, layerId: layer?.id ?? null });
+  await loadImageEditorFile(material.file, { materialId: material.id, layerId: layer?.id ?? null });
   imageEditorStatus("已从美化 / 标注打开素材；编辑完成后按 Ctrl/⌘ S 同步回美化 / 标注。");
 }
 
-// 移除单个素材：素材库、当前画布与其余标签页里的引用图层一起清掉，
+// 移除单个素材：当前画布的素材库和引用它的图层一起清掉，
 // 并回填素材索引，避免删除后其它图层错位指向别的图片。
 function removeBgMaterialAt(materialIndex) {
   const material = bgMaterials[materialIndex];
@@ -4703,28 +4844,11 @@ function removeBgMaterialAt(materialIndex) {
   const removedLayerIds = new Set(
     blueBgState.layers.filter(layer => layer.materialIndex === materialIndex).map(layer => layer.id)
   );
-  // 素材库被所有画布标签共享：删除素材时，其余标签页里引用该素材的
-  // 图层也要一并移除，避免 materialIndex 错位指向别的图片。
-  bgTabList.forEach(tab => {
-    if (tab.canvas === blueBgState) return;
-    tab.canvas.layers = tab.canvas.layers.filter(layer => layer.materialIndex !== materialIndex);
-    tab.canvas.layers.forEach(layer => {
-      if (Number.isInteger(layer.materialIndex) && layer.materialIndex > materialIndex) layer.materialIndex -= 1;
-    });
-    tab.canvas.selectedId = null;
-    tab.canvas.selectedIds = [];
-  });
   blueBgState.layers = blueBgState.layers.filter(layer => layer.materialIndex !== materialIndex);
   blueBgState.layers.forEach(layer => {
     if (Number.isInteger(layer.materialIndex) && layer.materialIndex > materialIndex) layer.materialIndex -= 1;
   });
   bgMaterials.splice(materialIndex, 1);
-  if (imageEditorState.sourceBgMaterialIndex === materialIndex) {
-    imageEditorState.sourceBgMaterialIndex = null;
-    imageEditorState.sourceBgLayerId = null;
-  } else if (imageEditorState.sourceBgMaterialIndex > materialIndex) {
-    imageEditorState.sourceBgMaterialIndex -= 1;
-  }
   return removedLayerIds;
 }
 
@@ -4738,7 +4862,6 @@ function deleteBgMaterialCompletely(materialIndex = bgContextMaterialIndex, batc
   indexes.forEach(index => {
     removeBgMaterialAt(index).forEach(id => removedLayerIds.add(id));
   });
-  normalizeBgMaterialStackOrder(orderedBgMaterialIndexes());
   if (removedLayerIds.has(blueBgState.selectedId) || blueBgState.selectedIds.some(id => removedLayerIds.has(id))) {
     clearAllBgCanvasSelections();
     openBgBackgroundDialog();
@@ -4756,13 +4879,28 @@ function deleteBgMaterialCompletely(materialIndex = bgContextMaterialIndex, batc
     : "已从素材库和画布中删除该图片。");
 }
 
+// 每张画布有自己的素材库，按素材 id 找到它属于哪张画布。
+function findBgMaterialSource(materialId) {
+  if (materialId === null) return null;
+  for (const tab of bgTabList) {
+    const materials = tab.id === activeBgTabId ? bgMaterials : tab.materials;
+    const index = materials.findIndex(material => material.id === materialId);
+    if (index >= 0) return { tabId: tab.id, index, material: materials[index] };
+  }
+  return null;
+}
+
 async function syncImageEditorToBgMaterial() {
-  const materialIndex = imageEditorState.sourceBgMaterialIndex;
-  const material = Number.isInteger(materialIndex) ? bgMaterials[materialIndex] : null;
-  if (!imageEditorState.hasImage || !material) {
-    imageEditorStatus("当前图片不是从美化 / 标注打开的素材。");
+  const materialId = imageEditorState.sourceBgMaterialId;
+  const missingMessage = "来源素材已不在美化 / 标注里（可能已删除，或画布已关闭），无法同步。";
+  let source = findBgMaterialSource(materialId);
+  if (!imageEditorState.hasImage || !source) {
+    imageEditorStatus(imageEditorState.hasImage && materialId !== null
+      ? missingMessage
+      : "当前图片不是从美化 / 标注打开的素材。");
     return false;
   }
+  let { material } = source;
   const blob = await new Promise(resolve => imageEditorState.documentCanvas.toBlob(resolve, "image/png"));
   if (!blob) throw new Error("生成编辑结果失败，请重试。");
   const baseName = (material.file?.name || imageEditorState.sourceName || "image").replace(/\.[^.]+$/, "");
@@ -4775,6 +4913,16 @@ async function syncImageEditorToBgMaterial() {
     URL.revokeObjectURL(previewUrl);
     throw error;
   }
+  // 素材可能属于另一张画布：先切回那张画布再替换，并重新取一次素材。
+  const returned = await returnToBgTab(source.tabId);
+  source = returned ? findBgMaterialSource(materialId) : null;
+  if (!source) {
+    URL.revokeObjectURL(previewUrl);
+    imageEditorStatus(missingMessage);
+    return false;
+  }
+  material = source.material;
+  const materialIndex = source.index;
   const oldPreviewUrl = material.previewUrl;
   if (material.outputUrl) URL.revokeObjectURL(material.outputUrl);
   material.file = file;
@@ -5485,6 +5633,7 @@ function blueBgTransparentExportBounds() {
 }
 
 function blueBgTransparentExportScale(bounds) {
+  if (!blueBgState.layers.length) return 1;
   const sourceDensity = Math.max(
     0.01,
     ...blueBgState.layers.map(layer => Math.max(
@@ -5596,11 +5745,10 @@ function composeTransparentBlueBgOutputCanvas() {
   ctx.imageSmoothingQuality = "high";
   ctx.scale(scale, scale);
   ctx.translate(-bounds.x, -bounds.y);
-  blueBgState.layers.forEach(layer => drawBlueBgLayer(ctx, layer));
-  syncBgAnnotationSource(blueBgCanvas());
-  withAnnotationState(bgAnnotationState, () => {
-    bgAnnotationState.items.forEach(item => drawAnnotationItem(ctx, item, false));
-  });
+  const mirror = document.createElement("canvas");
+  mirror.width = blueBgCanvas().width;
+  mirror.height = blueBgCanvas().height;
+  paintBgStackEntries(ctx, bgStackEntries(), () => refreshBgBackdrop(mirror), mirror.getContext("2d"));
   return output;
 }
 
@@ -5614,7 +5762,7 @@ function composeBlueBgOutputCanvas() {
 }
 
 async function confirmBlueBgRender() {
-  if (!blueBgState.layers.length) {
+  if (!bgCanvasHasContent()) {
     blueBgStatus("请至少添加一张图片。");
     return;
   }
@@ -5675,15 +5823,14 @@ function clearBgMaterials() {
   bgContextMaterialIndex = -1;
   bgContextMaterialIndexes = [];
   bgContextSelection = null;
-  bgMaterialStackSequence = 0;
 }
 
-function setBgFiles(fileList) {
-  const files = Array.from(fileList || []);
-  clearBgMaterials();
-  bgMaterials = files.map((file, index) => ({
+function createBgMaterial(file, stackOrder) {
+  return {
+    // 素材索引会随删除变化，跨模块引用（高级编辑同步）一律用 id。
+    id: ++bgMaterialIdSequence,
     file,
-    stackOrder: index + 1,
+    stackOrder,
     previewUrl: URL.createObjectURL(file),
     scale: 90,
     shadow: true,
@@ -5699,8 +5846,13 @@ function setBgFiles(fileList) {
     renderVersion: 0,
     rendering: false,
     renderTimer: null,
-  }));
-  bgMaterialStackSequence = bgMaterials.length + 1;
+  };
+}
+
+function setBgFiles(fileList) {
+  const files = Array.from(fileList || []);
+  clearBgMaterials();
+  bgMaterials = files.map((file, index) => createBgMaterial(file, index + 1));
   bgSelectedMaterialIndex = bgMaterials.length ? 0 : -1;
   bgSelectedMaterialIndices = [];
   bgGeneratedResults = [];
@@ -5729,37 +5881,20 @@ async function importBgFiles(fileList) {
   const files = Array.from(fileList || []);
   if (!files.length) return;
   if ($("#bgBlueMode").checked) {
-    // 蓝底统一画布模式：素材库全局共享，导入的图片只加入当前标签页画布，
-    // 绝不整体重置素材库或其他标签页。
+    // 图片只进入当前画布自己的素材库，不影响其他标签页。
     if (!currentBgTab()) createBgTab();
-    bgMaterials.push(...files.map(file => ({
-      file,
-      stackOrder: bgMaterialStackSequence++,
-      previewUrl: URL.createObjectURL(file),
-      scale: 90,
-      shadow: true,
-      round: true,
-      unused: false,
-      cornerRadius: SYSTEM_CORNER_RADIUS,
-      cornerAuto: true,
-      corners: "1111",
-      outputBlob: null,
-      outputUrl: "",
-      outputLabel: "",
-      filename: "",
-      renderVersion: 0,
-      rendering: false,
-      renderTimer: null,
-    })));
+    const tabId = activeBgTabId;
+    files.forEach(file => bgMaterials.push(createBgMaterial(file, nextBgStackOrder())));
     // 画布已经有内容时，继续加入素材只能改变图层，不能再次按背景比例
     // 重算固有画布尺寸。否则旧图层仍使用旧坐标系，浏览器会把整张画布
     // 拉伸到新的宽高比，直到用户再次缩放才重新测量。
-    const preserveCanvasSize = blueBgState.layers.length > 0 || blueBgState.aspectMode !== "default";
+    const preserveCanvasSize = bgCanvasHasContent() || blueBgState.aspectMode !== "default";
     await ensureUnifiedBgBackground(
       blueBgState.layers[0]?.image || null,
       blueBgState,
       { preserveCanvasSize }
     );
+    if (!await returnToBgTab(tabId)) return;
     await addBlueBgFiles(files);
     renderBgMaterialList();
     updateBgExportState();
@@ -5913,41 +6048,101 @@ function saveBgMaterialCornerRadius() {
   syncBgGeneratedResults();
 }
 
+const BG_ANNOTATION_LABELS = { number: "序号", mask: "遮挡", blur: "模糊", magnifier: "放大镜", pen: "画笔" };
+
+// 序号直接显示数字；其它标注按创建先后编号，调整层级不会改名。
+function bgAnnotationLayerLabel(item) {
+  const label = BG_ANNOTATION_LABELS[item.type] || "标注";
+  if (item.type === "number") return `${label} ${item.number}`;
+  const rank = bgAnnotationState.items.filter(candidate => (
+    candidate.type === item.type && candidate.id <= item.id
+  )).length;
+  return `${label} ${rank}`;
+}
+
+function createBgMaterialCard({ unused, previewUrl, label }) {
+  const card = document.createElement("div");
+  card.className = `bg-material-card${unused ? " is-unused" : ""}`;
+  card.setAttribute("aria-label", `选择素材 ${label}${unused ? "（未使用）" : ""}`);
+  const preview = document.createElement("div");
+  preview.className = "bg-material-preview";
+  const img = document.createElement("img");
+  img.src = previewUrl;
+  img.alt = "";
+  img.draggable = false;
+  preview.appendChild(img);
+  card.appendChild(preview);
+  if (unused) {
+    const badge = document.createElement("span");
+    badge.className = "bg-material-unused-badge";
+    badge.textContent = "未使用";
+    card.appendChild(badge);
+  }
+  return card;
+}
+
+function createBgAnnotationCard({ type, color, label }) {
+  const card = document.createElement("div");
+  card.className = "bg-annotation-card";
+  card.setAttribute("aria-label", `选择标注 ${label}`);
+  const icon = document.createElement("span");
+  icon.className = `tool-symbol tool-symbol-${type}`;
+  // 白色标注在白底卡片上看不见，改用默认文字色。
+  icon.style.color = /^#fff(fff)?$/i.test(color) ? "" : color;
+  const name = document.createElement("span");
+  name.className = "bg-annotation-card-label";
+  name.textContent = label;
+  card.append(icon, name);
+  return card;
+}
+
+// 素材库同时是图层面板：前景图和标注混排，越靠上的卡片层级越高。
 function renderBgMaterialList() {
   const wrap = $("#bgMaterialList");
   if (!wrap) return;
   $("#bgPreview").hidden = true;
+  const selectedLayerIds = new Set(selectedBlueBgLayers().map(layer => layer.id));
+  const selectedItemIds = new Set(
+    withAnnotationState(bgAnnotationState, () => selectedAnnotationItems().map(item => item.id))
+  );
+  const rows = bgStackKeys().map(key => {
+    const { material, layer, item } = bgStackTarget(key);
+    if (item) {
+      return {
+        key,
+        type: item.type,
+        color: item.color || "",
+        label: bgAnnotationLayerLabel(item),
+        selected: selectedItemIds.has(item.id),
+      };
+    }
+    return {
+      key,
+      materialIndex: bgMaterials.indexOf(material),
+      layerId: layer?.id ?? null,
+      previewUrl: material.previewUrl,
+      unused: Boolean(material.unused),
+      label: material.file.name,
+      selected: Boolean(layer) && selectedLayerIds.has(layer.id),
+    };
+  });
+  // 拖动画布内容时会高频调用；内容没变就不重建，避免图片闪烁和点击丢失。
+  const signature = JSON.stringify(rows);
+  if (signature === bgMaterialListSignature) return;
+  bgMaterialListSignature = signature;
   const scroller = wrap.closest(".bg-material-pane");
   const scrollTop = scroller?.scrollTop || 0;
   wrap.innerHTML = "";
-  const displayIndexes = orderedBgMaterialIndexes();
-  displayIndexes.forEach(index => {
-    const material = bgMaterials[index];
-    const layer = blueBgState.layers.find(item => item.materialIndex === index);
-    const selected = layer && selectedBlueBgLayers().some(item => item.id === layer.id);
-    const card = document.createElement("div");
-    card.className = `bg-material-card${selected ? " active" : ""}${material.unused ? " is-unused" : ""}`;
-    card.dataset.bgMaterialIndex = String(index);
-    if (layer) {
-      card.dataset.bgLayerId = String(layer.id);
+  rows.forEach(row => {
+    const card = row.type ? createBgAnnotationCard(row) : createBgMaterialCard(row);
+    card.dataset.bgStackKey = row.key;
+    if (!row.type) {
+      card.dataset.bgMaterialIndex = String(row.materialIndex);
+      if (row.layerId !== null) card.dataset.bgLayerId = String(row.layerId);
     }
+    card.classList.toggle("active", row.selected);
     card.tabIndex = 0;
     card.setAttribute("role", "button");
-    card.setAttribute("aria-label", `选择素材 ${material.file.name}${material.unused ? "（未使用）" : ""}`);
-    const preview = document.createElement("div");
-    preview.className = "bg-material-preview";
-    const img = document.createElement("img");
-    img.src = material.previewUrl;
-    img.alt = "";
-    img.draggable = false;
-    preview.appendChild(img);
-    card.appendChild(preview);
-    if (material.unused) {
-      const badge = document.createElement("span");
-      badge.className = "bg-material-unused-badge";
-      badge.textContent = "未使用";
-      card.appendChild(badge);
-    }
     wrap.appendChild(card);
   });
   if (scroller) scroller.scrollTop = scrollTop;
@@ -6005,7 +6200,7 @@ function batchDownloadBgResults() {
 }
 
 function updateBgExportState() {
-  $("#bgExportButton").disabled = !blueBgState.layers.length;
+  $("#bgExportButton").disabled = !bgCanvasHasContent();
   $("#bgUndo").disabled = bgHistoryIndex <= 0;
   $("#bgRedo").disabled = bgHistoryIndex < 0 || bgHistoryIndex >= bgHistory.length - 1;
 }
@@ -6098,7 +6293,6 @@ function restoreBgHistory(index) {
   });
   bgHistoryIndex = index;
   bgMaterials = entry.snapshot.materials.map(material => ({ ...material, renderTimer: null }));
-  bgMaterialStackSequence = Math.max(0, ...bgMaterials.map(material => Number(material.stackOrder) || 0)) + 1;
   bgContextMaterialIndex = -1;
   bgContextMaterialIndexes = [];
   bgContextSelection = null;
@@ -7443,7 +7637,7 @@ async function loadImageEditorFile(file, sourceBg = null) {
     imageEditorState.snapGuides = emptySnapGuides();
     imageEditorState.history = [];
     imageEditorState.historyIndex = -1;
-    imageEditorState.sourceBgMaterialIndex = sourceBg?.materialIndex ?? null;
+    imageEditorState.sourceBgMaterialId = sourceBg?.materialId ?? null;
     imageEditorState.sourceBgLayerId = sourceBg?.layerId ?? null;
     imageEditorState.screen = null;
     pushImageEditorHistory();
@@ -10233,6 +10427,7 @@ function updateBgAnnotationControls() {
   // 序号阴影是当前画布的统一开关。同步历史快照或粘贴对象后，先把
   // 所有序号的对象状态归一化，避免复选框显示一套、渲染却读另一套。
   syncBgNumberShadowItems();
+  renderBgMaterialList();
   const hasImage = blueBgState.layers.length > 0;
   const selectedItems = selectedAnnotationItems();
   const selected = selectedItems.length === 1 ? selectedItems[0] : null;
@@ -10709,11 +10904,24 @@ function renderAnnotationCanvas(includeSelection = true) {
     );
     return;
   }
+  const bgStack = annotationState.host === "bg" ? splitBgStack() : null;
+  if (bgStack && (!bgCanvasHasContent() || bgBaseKey(bgStack.base) !== bgRenderedBaseKey)) {
+    // 增删或调整图层后，主画布该画的内容变了，整幅重画（会再回到这里）。
+    renderBlueBgCanvas();
+    return;
+  }
   const canvas = annotationCanvas();
   const ctx = annotationContext();
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (annotationState.host !== "bg") ctx.drawImage(annotationState.image, 0, 0);
-  annotationState.items.forEach(item => drawAnnotationItem(ctx, item, includeSelection));
+  if (annotationState.host === "bg") {
+    paintBgStackEntries(ctx, bgStack.overlay, () => refreshBgBackdrop(blueBgCanvas(), canvas));
+    // 裁切遮罩和参考线画在最上面，不进主画布，也就不会混进模糊和放大镜。
+    if (bgCrop.active) drawBgCropOverlay(ctx, canvas);
+    drawCanvasSnapGuides(ctx, canvas, blueBgState.snapGuides);
+  } else {
+    annotationState.items.forEach(item => drawAnnotationItem(ctx, item, includeSelection));
+  }
   drawCanvasSnapGuides(ctx, canvas, annotationState.snapGuides);
   if (includeSelection) {
     syncCanvasSelectionOverlays(
@@ -10887,6 +11095,14 @@ function clampAnnotationItem(item) {
   item.y = Math.max(0, Math.min(canvas.height - item.height, item.y));
 }
 
+// 新标注放在最上层；美化画布里还要排进与前景图共用的图层队列。
+function appendAnnotationItems(...items) {
+  items.forEach(item => {
+    if (annotationState.host === "bg") item.stackOrder = nextBgStackOrder();
+    annotationState.items.push(item);
+  });
+}
+
 function addAnnotationNumber() {
   if (!annotationState.image) return;
   const canvas = annotationCanvas();
@@ -10905,7 +11121,7 @@ function addAnnotationNumber() {
     y: canvas.height - size / 2 - 28 - row * (size + gap),
   };
   clampAnnotationItem(item);
-  annotationState.items.push(item);
+  appendAnnotationItems(item);
   annotationState.selectedId = item.id;
   annotationState.selectedIds = [];
   annotationState.selectedPart = null;
@@ -10924,7 +11140,7 @@ function addAnnotationNumberAt(point) {
     y: point.y,
   };
   clampAnnotationItem(item);
-  annotationState.items.push(item);
+  appendAnnotationItems(item);
   annotationState.selectedId = item.id;
   annotationState.selectedIds = [];
   annotationState.selectedPart = null;
@@ -10949,7 +11165,7 @@ function addAnnotationMask() {
     cornerRadius: annotationState.maskRoundRadius || 16,
   };
   clampAnnotationItem(item);
-  annotationState.items.push(item);
+  appendAnnotationItems(item);
   annotationState.selectedId = item.id;
   annotationState.selectedIds = [];
   annotationState.selectedPart = null;
@@ -10972,7 +11188,7 @@ function addAnnotationBlur() {
     shadow: Boolean(annotationState.shadows.blur),
   };
   clampAnnotationItem(item);
-  annotationState.items.push(item);
+  appendAnnotationItems(item);
   annotationState.selectedId = item.id;
   annotationState.selectedIds = [];
   annotationState.selectedPart = null;
@@ -11021,6 +11237,7 @@ function updateBgAnnotationNumberValue() {
   if (selected) {
     selected.number = number;
     annotationState.nextNumber = Math.max(annotationState.nextNumber, number + 1);
+    renderBgMaterialList();
     renderAnnotationCanvas();
     annotationStatusText(`序号已修改为 ${number}`);
     return;
@@ -11266,6 +11483,12 @@ function magnifierPartAtPoint(item, point) {
   return null;
 }
 
+// 指针下能点到的标注。美化画布里标注可能被前景图盖住，只认最上面那一层。
+function topAnnotationAtPoint(point) {
+  if (annotationState.host === "bg") return bgStackHitAt(point)?.item || null;
+  return [...annotationState.items].reverse().find(item => pointInAnnotationItem(item, point)) || null;
+}
+
 function annotationPointerDown(event) {
   if (!annotationState.image || event.button > 0) return;
   if (event.target.closest?.(".annotation-number-inline-editor")) return;
@@ -11273,9 +11496,7 @@ function annotationPointerDown(event) {
   annotationState.snapGuides = emptySnapGuides();
   const canvas = annotationCanvas();
   const point = annotationPointerPosition(event);
-  const existingAtPoint = [...annotationState.items]
-    .reverse()
-    .find(candidate => pointInAnnotationItem(candidate, point));
+  const existingAtPoint = topAnnotationAtPoint(point);
   const existingPart = existingAtPoint?.type === "magnifier"
     ? magnifierPartAtPoint(existingAtPoint, point)
     : null;
@@ -11302,7 +11523,7 @@ function annotationPointerDown(event) {
       lineWidth: annotationState.penWidth || 6,
       shadow: Boolean(annotationState.shadows.pen),
     };
-    annotationState.items.push(item);
+    appendAnnotationItems(item);
     // 绘制中不显示选择框，避免刚落笔就遮住笔触；松手后再选中成品。
     annotationState.selectedId = null;
     annotationState.selectedIds = [];
@@ -11338,7 +11559,7 @@ function annotationPointerDown(event) {
             cornerRadius: annotationState.maskRoundRadius || 16,
           }),
     };
-    annotationState.items.push(item);
+    appendAnnotationItems(item);
     annotationState.selectedId = item.id;
     annotationState.selectedIds = [];
     annotationState.selectedPart = null;
@@ -11369,7 +11590,7 @@ function annotationPointerDown(event) {
       lineWidth: annotationState.magnifierWidth || ANNOTATION_MAGNIFIER_LINE_WIDTH,
       shadow: Boolean(annotationState.shadows.magnifier),
     };
-    annotationState.items.push(item);
+    appendAnnotationItems(item);
     annotationState.selectedId = item.id;
     annotationState.selectedIds = [];
     annotationState.selectedPart = "source";
@@ -11407,8 +11628,7 @@ function annotationPointerDown(event) {
   const selectedItems = selectedAnnotationItems();
   const multiKey = event.metaKey || event.ctrlKey;
   if (multiKey) {
-    const item = existingAtPoint ||
-      [...annotationState.items].reverse().find(candidate => pointInAnnotationItem(candidate, point));
+    const item = existingAtPoint;
     if (item) {
       const ids = new Set(selectedItems.map(candidate => candidate.id));
       const adding = !ids.has(item.id);
@@ -11475,8 +11695,7 @@ function annotationPointerDown(event) {
       },
     };
   } else {
-    const item = existingAtPoint ||
-      [...annotationState.items].reverse().find(candidate => pointInAnnotationItem(candidate, point));
+    const item = existingAtPoint;
     const clickedPart = item?.type === "magnifier"
       ? magnifierPartAtPoint(item, point)
       : null;
@@ -11486,13 +11705,6 @@ function annotationPointerDown(event) {
       annotationState.selectedIds = [];
     }
     annotationState.selectedPart = clickedPart;
-    if (item) {
-      const itemIndex = annotationState.items.findIndex(candidate => candidate.id === item.id);
-      if (itemIndex >= 0 && itemIndex < annotationState.items.length - 1) {
-        annotationState.items.splice(itemIndex, 1);
-        annotationState.items.push(item);
-      }
-    }
     annotationState.interaction = item ? {
       mode: movingSelection && selectedItems.length > 1 ? "move-group" : "move",
       id: item.id,
@@ -11714,7 +11926,7 @@ function annotationPointerMove(event) {
       .map(item => hitAnnotationHandle(item, point))
       .find(Boolean);
     const cursorHandle = handle?.startsWith("magnifier-") ? handle.split("-").at(-1) : handle;
-    const itemAtPoint = [...annotationState.items].reverse().find(item => pointInAnnotationItem(item, point));
+    const itemAtPoint = topAnnotationAtPoint(point);
     setAnnotationCursor(
       selectionCursorByHandle[cursorHandle] ||
       (itemAtPoint ? "move" : annotationState.zoom > 1.001 ? "grab" : "default")
@@ -12035,10 +12247,8 @@ function closeAnnotationNumberInlineEditor(commit) {
 function annotationDoubleClick(event) {
   if (!annotationState.image) return;
   const point = annotationPointerPosition(event);
-  const item = [...annotationState.items]
-    .reverse()
-    .find(candidate => candidate.type === "number" && pointInAnnotationItem(candidate, point));
-  if (!item) return;
+  const item = topAnnotationAtPoint(point);
+  if (item?.type !== "number") return;
   event.preventDefault();
   annotationState.selectedId = item.id;
   annotationState.selectedIds = [];
@@ -13265,7 +13475,7 @@ function selectAllInActiveImageTool() {
       height: canvas.height,
       ...(annotationState.mode === "blur" ? { strength: 6 } : {}),
     };
-    annotationState.items.push(item);
+    appendAnnotationItems(item);
     annotationState.selectedId = item.id;
     annotationState.selectedIds = [];
     annotationState.selectedPart = null;
@@ -13330,7 +13540,7 @@ function pasteAnnotationClipboard() {
     clampAnnotationItem(clone);
     return clone;
   });
-  annotationState.items.push(...created);
+  appendAnnotationItems(...created);
   annotationState.selectedIds = created.map(item => item.id);
   annotationState.selectedId = created[created.length - 1].id;
   annotationState.selectedPart = null;
@@ -13705,18 +13915,26 @@ function bind() {
       event.preventDefault();
       return;
     }
-    const material = event.target.closest("[data-bg-material-index]");
-    if (material) {
-      const index = Number(material.dataset.bgMaterialIndex);
-      selectUnifiedBgMaterial(index, event.metaKey || event.ctrlKey).catch(err => blueBgStatus(err.message));
+    const card = event.target.closest("[data-bg-stack-key]");
+    const additive = event.metaKey || event.ctrlKey;
+    const item = bgStackTarget(card?.dataset.bgStackKey)?.item;
+    if (item) {
+      selectBgAnnotationLayer(item.id, additive);
+    } else if (card) {
+      selectUnifiedBgMaterial(Number(card.dataset.bgMaterialIndex), additive).catch(err => blueBgStatus(err.message));
     } else if (event.target.closest("[data-import-bg-material]")) {
       $("#bgFiles").click();
     }
   };
   $("#bgMaterialList").oncontextmenu = event => {
-    const card = event.target.closest("[data-bg-material-index]");
+    const card = event.target.closest("[data-bg-stack-key]");
     if (!card) return;
     event.preventDefault();
+    const item = bgStackTarget(card.dataset.bgStackKey)?.item;
+    if (item) {
+      showBlueBgContextMenuForAnnotation(item, event.clientX, event.clientY);
+      return;
+    }
     const materialIndex = Number(card.dataset.bgMaterialIndex);
     const layer = blueBgState.layers.find(candidate => candidate.materialIndex === materialIndex);
     if (layer) showBlueBgContextMenuForLayer(layer, event.clientX, event.clientY, { source: "material" });
@@ -13724,12 +13942,12 @@ function bind() {
   };
   $("#bgMaterialList").onpointerdown = event => {
     if (event.button !== 0) return;
-    const card = event.target.closest("[data-bg-material-index]");
+    const card = event.target.closest("[data-bg-stack-key]");
     if (!card) return;
     const rect = card.getBoundingClientRect();
     bgMaterialPointerDrag = {
       pointerId: event.pointerId,
-      sourceIndex: Number(card.dataset.bgMaterialIndex),
+      sourceKey: card.dataset.bgStackKey,
       sourceCard: card,
       startX: event.clientX,
       startY: event.clientY,
@@ -13738,7 +13956,7 @@ function bind() {
       width: rect.width,
       height: rect.height,
       moved: false,
-      targetIndex: Number(card.dataset.bgMaterialIndex),
+      targetKey: card.dataset.bgStackKey,
       placement: "before",
       placeholder: null,
     };
@@ -13765,11 +13983,11 @@ function bind() {
     drag.sourceCard.style.top = `${event.clientY - drag.offsetY}px`;
 
     const list = $("#bgMaterialList");
-    const cards = $$(".bg-material-card[data-bg-material-index]", list);
+    const cards = $$("[data-bg-stack-key]", list);
     const importCard = $(".bg-material-import-card", list);
     if (!cards.length) {
       list.insertBefore(drag.placeholder, importCard || null);
-      drag.targetIndex = drag.sourceIndex;
+      drag.targetKey = drag.sourceKey;
       drag.placement = "before";
       return;
     }
@@ -13779,12 +13997,12 @@ function bind() {
     });
     if (beforeCard) {
       list.insertBefore(drag.placeholder, beforeCard);
-      drag.targetIndex = Number(beforeCard.dataset.bgMaterialIndex);
+      drag.targetKey = beforeCard.dataset.bgStackKey;
       drag.placement = "before";
       return;
     }
     list.insertBefore(drag.placeholder, importCard || null);
-    drag.targetIndex = Number(cards.at(-1).dataset.bgMaterialIndex);
+    drag.targetKey = cards.at(-1).dataset.bgStackKey;
     drag.placement = "after";
   };
 
@@ -13797,12 +14015,12 @@ function bind() {
       drag.sourceCard.remove();
       drag.placeholder?.remove();
       document.body.classList.remove("is-dragging-bg-material");
-      if (cancelled) {
-        renderBgMaterialList();
-      } else if (drag.sourceIndex === drag.targetIndex) {
+      // 被拖的卡片已从列表移除，强制重建一次。
+      bgMaterialListSignature = "";
+      if (cancelled || drag.sourceKey === drag.targetKey) {
         renderBgMaterialList();
       } else {
-        reorderBgMaterial(drag.sourceIndex, drag.targetIndex, drag.placement);
+        reorderBgStack(drag.sourceKey, drag.targetKey, drag.placement);
       }
     }
     bgMaterialPointerDrag = null;
@@ -13981,8 +14199,8 @@ function bind() {
     });
     if (blueBgState.interaction?.mode === "marquee") syncBgMarqueeOverlay();
   };
-  $("#blueBgMoveUp").onclick = () => moveContextBgMaterial(1);
-  $("#blueBgMoveDown").onclick = () => moveContextBgMaterial(-1);
+  $("#blueBgMoveUp").onclick = () => moveContextBgLayer(1);
+  $("#blueBgMoveDown").onclick = () => moveContextBgLayer(-1);
   $("#blueBgEditSelected").onclick = () => {
     openSelectedBlueBgLayerInEditor().catch(error => blueBgStatus(error.message));
   };

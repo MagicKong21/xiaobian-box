@@ -439,12 +439,38 @@ fieldset input { width: auto; }
 .bg-material-card {
   padding: 0;
 }
-.bg-material-card[data-bg-material-index] {
+/* 标注图层卡片：与素材卡片混排，矮一些，只放图标和名称。 */
+.bg-annotation-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  padding: 0 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+}
+.bg-annotation-card .tool-symbol {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+}
+.bg-annotation-card-label {
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bg-material-list [data-bg-stack-key] {
   cursor: grab;
   touch-action: none;
   user-select: none;
 }
-.bg-material-card.is-dragging {
+.bg-material-card.is-dragging,
+.bg-annotation-card.is-dragging {
   position: fixed;
   z-index: 1000;
   margin: 0;
@@ -468,7 +494,8 @@ body.is-dragging-bg-material * {
   cursor: grabbing !important;
   user-select: none !important;
 }
-.bg-material-card.active {
+.bg-material-card.active,
+.bg-annotation-card.active {
   border-color: var(--brand);
   background: #eef6ff;
   box-shadow: 0 0 0 2px rgba(22, 119, 255, .12);
