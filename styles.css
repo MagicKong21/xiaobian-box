@@ -2278,6 +2278,8 @@ body.canvas-tab-dragging .bg-canvas-tab:not(.bg-canvas-tab-ghost):hover::after {
 .tool-symbol-eraser { --tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.5 12.5 8-8a4.94 4.94 0 0 1 7 7l-8 8a4.94 4.94 0 0 1-7-7Z'/%3E%3Cpath stroke-width='2.2' d='M14 12v.01M10 12v.01M12 10v.01M12 14v.01'/%3E%3C/g%3E%3C/svg%3E"); }
 .tool-symbol-cover { --tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round' stroke-dasharray='3.2 3.6' d='M6 3.5h12a2.5 2.5 0 0 1 2.5 2.5v12a2.5 2.5 0 0 1-2.5 2.5H6A2.5 2.5 0 0 1 3.5 18V6A2.5 2.5 0 0 1 6 3.5Z'/%3E%3Cpath d='M12 6.5c.7 3.5 2 4.8 5.5 5.5-3.5.7-4.8 2-5.5 5.5-.7-3.5-2-4.8-5.5-5.5 3.5-.7 4.8-2 5.5-5.5Z'/%3E%3C/svg%3E"); }
 .tool-symbol-more { --tool-icon: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%2224%22%20height=%2224%22%20viewBox=%220%200%2024%2024%22%20fill=%22none%22%20stroke=%22black%22%20stroke-width=%222%22%20stroke-linecap=%22round%22%20stroke-linejoin=%22round%22%20%3E%20%3Cpath%20stroke=%22none%22%20d=%22M0%200h24v24H0z%22%20fill=%22none%22/%3E%20%3Cpath%20d=%22M5%2012m-1%200a1%201%200%201%200%202%200a1%201%200%201%200%20-2%200%22%20/%3E%20%3Cpath%20d=%22M12%2012m-1%200a1%201%200%201%200%202%200a1%201%200%201%200%20-2%200%22%20/%3E%20%3Cpath%20d=%22M19%2012m-1%200a1%201%200%201%200%202%200a1%201%200%201%200%20-2%200%22%20/%3E%20%3C/svg%3E"); }
+.tool-symbol-fit-contain { --tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='2' y='4' width='20' height='16' rx='3' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3Crect x='7' y='8' width='10' height='8' rx='1.5'/%3E%3C/svg%3E"); }
+.tool-symbol-fit-cover { --tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='2' y='4' width='20' height='16' rx='3' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3Crect x='4.6' y='6.6' width='14.800' height='10.800' rx='1.2'/%3E%3C/svg%3E"); }
 
 @keyframes editor-selection-march {
   to { background-position: 8px 0, -8px 100%, 0 -8px, 100% 8px; }
@@ -3816,17 +3818,6 @@ button.danger:disabled {
   grid-column: 2;
   grid-row: 3;
 }
-.collage-section {
-  padding: 6px 0 4px;
-  border-bottom: 1px solid #eef1f5;
-}
-.collage-section h3 {
-  margin: 4px 3px 2px;
-  font-size: 13px;
-}
-.collage-section select {
-  width: 100%;
-}
 @media (max-width: 900px) {
   .collage-box { display: flex; flex-direction: column; height: auto; gap: 10px; }
   .collage-box > .collage-inspector { width: 100%; }
@@ -3866,75 +3857,148 @@ button.danger:disabled {
 .framed-stage > .annotation-status {
   grid-row: 3;
 }
-.framed-inspector {
+.framed-workbench > .framed-inspector {
   grid-column: 2;
   grid-row: 1 / 3;
-  box-sizing: border-box;
+  align-self: stretch;
   width: auto;
-  min-height: 0;
-  overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-panel);
-  padding: 12px 14px;
-  background: #fff;
 }
-.framed-inspector .collage-section {
-  margin-bottom: 8px;
-  padding-bottom: 14px;
-}
-.framed-file-input {
-  display: grid;
-  gap: 7px;
-  margin: 10px 3px;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 600;
-}
-.framed-file-input > input {
-  width: 100%;
-  padding: 7px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: #fff;
-}
-.framed-file-input[hidden],
-.framed-inspector .collage-section[hidden] { display: none; }
-.framed-file-input input[type="color"] { height: 36px; padding: 3px; }
-.framed-check {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 10px 3px;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 600;
-}
-.framed-check input { width: auto; margin: 0; }
 @media (max-width: 900px) {
   .framed-workbench { display: flex; flex-direction: column; height: auto; gap: 10px; }
-  .framed-inspector { width: 100%; }
+  .framed-workbench > .framed-inspector { width: 100%; }
   .framed-preview { order: 0; flex: 0 0 auto; height: 60vh; min-height: 360px; }
 }
 
-.framed-workbench.is-dragging-file .framed-preview {
-  border-color: var(--brand);
-  box-shadow: inset 0 0 0 2px rgba(22, 119, 255, .18);
+/* —— 拼贴墙、带框截图的参数面板 ——
+   分三层：分区之间用细线隔开，分区标题最重，标题下的参数名用浅一级的字；
+   分区内部不再画线，只靠间距。色块、按钮的外观沿用「美化 / 标注」。 */
+.workspace-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 14px 3px 16px;
+  border-bottom: 1px solid #e4e8ef;
 }
-.framed-drop-hint {
+.workspace-section[hidden] { display: none; }
+.workspace-inspector > .workspace-section:first-child { padding-top: 8px; }
+.workspace-section h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.workspace-section .bg-effect-control,
+.workspace-section .bg-effect-switch-row {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+}
+.workspace-section .bg-effect-control { grid-template-columns: minmax(0, 1fr); }
+.workspace-section .bg-effect-control-heading { color: #475467; font-weight: 500; }
+.workspace-section .bg-effect-control-heading > strong {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+.workspace-section .bg-effect-switch-row { color: #344054; font-size: 12px; font-weight: 500; }
+.workspace-section .cover-shape-toggle { padding: 0; }
+.workspace-section input[type="text"] { font-size: 13px; }
+.workspace-section .bg-background-tile-grid { padding: 3px; }
+.workspace-pair-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
+}
+/* 图标按钮组：代替下拉菜单，点一下就切换。 */
+.option-tiles {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 7px;
+}
+.option-tiles[data-device-list] {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.option-tiles[hidden] { display: none; }
+.option-tile {
+  display: grid;
+  grid-template-rows: 26px auto;
+  place-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 4px 7px;
+  border-radius: var(--radius-control);
+  color: #475467;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.option-tile-device { grid-template-rows: 56px auto; }
+.option-tile-device canvas { max-width: 100%; max-height: 56px; }
+.option-tile.active {
+  border-color: var(--brand);
+  color: var(--brand-dark);
+  background: #eef6ff;
+  box-shadow: 0 0 0 1px rgba(22, 119, 255, .14);
+}
+.option-ratio {
+  box-sizing: border-box;
+  border: 1.8px solid currentColor;
+  border-radius: calc(3px * var(--corner-smooth));
+}
+.framed-tile-starry { background: linear-gradient(#050c2b, #1536ad 38%, #1f5ae6 60%, #8fd2fb 93%, #b4effa); }
+.framed-custom-preview {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  border: 1px solid #cfd7e4;
+  background: #fff center / cover no-repeat;
+  color: var(--brand);
+}
+.has-wallpaper .framed-custom-preview { border: 0; }
+.has-wallpaper .framed-custom-preview > .tool-symbol { display: none; }
+.framed-custom-replace {
   position: absolute;
-  inset: 16px;
-  z-index: 3;
+  top: 4px;
+  right: 4px;
+  z-index: 2;
+  display: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%; corner-shape: round;
+  background: rgba(255, 255, 255, .95);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, .3);
+}
+.framed-custom-replace .tool-symbol { width: 13px; height: 13px; }
+.has-wallpaper .framed-custom-replace { display: grid; }
+
+/* 从 Finder 拖图片进来时盖在画布上的提示，四个模块共用。 */
+.canvas-drop-hint {
+  position: fixed;
+  z-index: 40;
+  display: grid;
+  box-sizing: border-box;
+  padding: 14px;
+  pointer-events: none;
+}
+.canvas-drop-hint[hidden] { display: none; }
+.canvas-drop-hint > span {
   display: grid;
   place-items: center;
   border: 2px dashed var(--brand);
   border-radius: var(--radius-card);
-  background: rgba(239, 246, 255, .94);
+  background: rgba(239, 246, 255, .92);
   color: var(--brand-dark);
   font-size: 17px;
   font-weight: 700;
-  pointer-events: none;
 }
-.framed-drop-hint[hidden] { display: none; }
 
 /* —— 公共控件：下拉菜单与文件选择框 ——
    由 controls.js 生成外壳，全站统一。 */

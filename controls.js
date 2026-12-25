@@ -4,6 +4,51 @@
 const CSELECT_MAX_HEIGHT = 300;
 let closeActiveSelect = null;
 
+// 其他代码直接写 select.value 时不会触发事件，这里拦截一下以便同步外观。
+function watchSelectValue(select, sync) {
+  select.addEventListener("change", sync);
+  const native = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
+  Object.defineProperty(select, "value", {
+    configurable: true,
+    get() { return native.get.call(this); },
+    set(value) { native.set.call(this, value); sync(); },
+  });
+}
+
+function chooseSelectValue(select, value) {
+  if (select.value === value) return;
+  select.value = value;
+  select.dispatchEvent(new Event("input", { bubbles: true }));
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+// 图标按钮组：代替下拉菜单，直接点选。取值仍存在隐藏的 select 里，
+// data-tiles-for 指向它的 id，data-tiles-value 的元素显示当前选项名称。
+function enhanceOptionTiles(group) {
+  const select = document.getElementById(group.dataset.tilesFor);
+  const tiles = Array.from(group.querySelectorAll("[data-value]"));
+  const output = document.querySelector(`[data-tiles-value="${select.id}"]`);
+  const sync = () => {
+    tiles.forEach(tile => {
+      const selected = tile.dataset.value === select.value;
+      tile.classList.toggle("active", selected);
+      tile.setAttribute("aria-pressed", String(selected));
+    });
+    if (output) output.textContent = select.selectedOptions[0]?.textContent.trim() || "";
+  };
+  tiles.forEach(tile => {
+    const name = Array.from(select.options).find(option => option.value === tile.dataset.value)?.textContent.trim();
+    tile.title = name;
+    tile.setAttribute("aria-label", name);
+  });
+  group.addEventListener("click", event => {
+    const tile = event.target.closest("[data-value]");
+    if (tile) chooseSelectValue(select, tile.dataset.value);
+  });
+  watchSelectValue(select, sync);
+  sync();
+}
+
 function enhanceSelect(select) {
   const wrap = document.createElement("div");
   wrap.className = "cselect";
@@ -148,15 +193,8 @@ function enhanceSelect(select) {
 
   // 点击字段标题时浏览器会聚焦原生 select，转交给看得见的按钮。
   select.addEventListener("focus", () => trigger.focus());
-  select.addEventListener("change", sync);
   new MutationObserver(sync).observe(select, { subtree: true, childList: true, attributes: true, attributeFilter: ["disabled", "label"] });
-  // 其他代码直接写 select.value 时不会触发事件，这里拦截一下以便同步按钮文字。
-  const native = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
-  Object.defineProperty(select, "value", {
-    configurable: true,
-    get() { return native.get.call(this); },
-    set(value) { native.set.call(this, value); sync(); },
-  });
+  watchSelectValue(select, sync);
   sync();
 }
 
@@ -186,6 +224,7 @@ function enhanceFileInput(input) {
 }
 
 document.querySelectorAll("select:not([hidden])").forEach(enhanceSelect);
+document.querySelectorAll("[data-tiles-for]").forEach(enhanceOptionTiles);
 document.querySelectorAll('input[type="file"]:not([hidden])').forEach(input => {
   // 「导入图片」这类图标按钮自带外观，不套文件框。
   if (!input.closest(".annotation-import")) enhanceFileInput(input);

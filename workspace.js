@@ -29,6 +29,7 @@ function createCanvasWorkspace({
   show,             // 切换画布后，由模块显示对应内容
   dispose,          // 关闭画布时释放内容
   onZoom = () => {},
+  onLayout = () => {},   // 画布显示尺寸更新后，同步盖在画布上的选框
   status,
 }) {
   const settingsKey = `xiaobian-box-${id}-settings`;
@@ -94,7 +95,7 @@ function createCanvasWorkspace({
   const create = () => {
     if (tabs.length >= BG_TAB_LIMIT) {
       status(`最多支持 ${BG_TAB_LIMIT} 个画布标签。`);
-      return;
+      return null;
     }
     sequence += 1;
     const tab = {
@@ -108,6 +109,7 @@ function createCanvasWorkspace({
     tabs.push(tab);
     select(tab.id);
     revealCanvasTabEnd(wrap);
+    return tab.content;
   };
   const close = tabId => {
     const index = tabs.findIndex(tab => tab.id === tabId);
@@ -132,7 +134,7 @@ function createCanvasWorkspace({
 
   // —— 画布缩放：只改画布的显示尺寸，不影响导出 ——
   const canZoom = () => Boolean(active) && hasContent(active.content);
-  const layout = () => {
+  const measure = () => {
     const ready = canZoom();
     const zoom = ready ? active.zoom : 1;
     const percent = Math.round(zoom * 100);
@@ -158,6 +160,10 @@ function createCanvasWorkspace({
       stage.scrollTop = pendingScroll.top;
       pendingScroll = null;
     }
+  };
+  const layout = () => {
+    measure();
+    onLayout();
   };
   const zoomAt = (nextZoom, clientX, clientY) => {
     if (!canZoom()) return;
@@ -216,6 +222,7 @@ function createCanvasWorkspace({
     create,
     layout,
     renderTabs,
+    has: content => tabs.some(tab => tab.content === content),
     zoom: () => active?.zoom ?? 1,
     resetZoom: () => { if (active) active.zoom = 1; },
   };

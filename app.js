@@ -635,6 +635,7 @@ function createImageEditorState() {
     secondImage: null,
     sourceBgMaterialId: null,
     sourceBgLayerId: null,
+    sourceFramed: null,        // 从带框截图打开时的来源：{ content, file }
     inpaintSize: 40,
     coverShape: "rect",
     screen: null,
@@ -1316,6 +1317,7 @@ function rememberedTab() {
 }
 
 function showTab(id) {
+  hideCanvasDropHint();
   try {
     sessionStorage.setItem(ACTIVE_TAB_KEY, id);
   } catch (error) { /* 浏览器禁用存储时只是不记忆 */ }
@@ -1331,6 +1333,7 @@ function showTab(id) {
   if ($("#collageExport")) $("#collageExport").hidden = id !== "collage";
   if ($("#framedExport")) $("#framedExport").hidden = id !== "framed";
   if (id === "framed" && typeof framedSetWallpaper === "function" && !framedState.wallpaper) framedSetWallpaper();
+  if (id === "framed" && typeof framedDrawDeviceThumbs === "function") framedDrawDeviceThumbs();
   if (id === "bg") {
     requestAnimationFrame(syncBgMaterialColumnWidth);
     // 刷新时停在别的模块，美化画布是在隐藏状态下建好的，第一次显示时补量尺寸。
@@ -5173,13 +5176,14 @@ function findBgMaterialSource(materialId) {
 }
 
 async function syncImageEditorToBgMaterial() {
+  if (imageEditorState.sourceFramed) return framedReceiveEdited(imageEditorState);
   const materialId = imageEditorState.sourceBgMaterialId;
   const missingMessage = "来源素材已不在美化 / 标注里（可能已删除，或画布已关闭），无法同步。";
   let source = findBgMaterialSource(materialId);
   if (!imageEditorState.hasImage || !source) {
     imageEditorStatus(imageEditorState.hasImage && materialId !== null
       ? missingMessage
-      : "当前图片不是从美化 / 标注打开的素材。");
+      : "当前图片不是从美化 / 标注或带框截图打开的素材。");
     return false;
   }
   let { material } = source;
@@ -6230,6 +6234,56 @@ async function importImageFilesIntoActiveModule(files) {
     return true;
   }
   return false;
+}
+
+// 一次拖入多张：高级编辑每张画布只放一张图，当前画布空着就先用它，其余各开一张新画布。
+// 画布里已有图片时也开新画布，避免把正在编辑的内容盖掉。
+async function importImageEditorFiles(files) {
+  for (const [index, file] of files.entries()) {
+    if (imageEditorState.hasImage && !createImageEditorTab()) {
+      imageEditorStatus(`最多支持 ${IMAGE_EDITOR_TAB_LIMIT} 个画布标签，还有 ${files.length - index} 张没有导入。`);
+      return;
+    }
+    await loadImageEditorFile(file);
+  }
+}
+
+// —— 从 Finder 拖图片进来时，盖在当前画布上的提示 ——
+// 拖动期间浏览器会持续派发 dragover，停了就说明已松手或离开窗口，据此自动收起。
+let canvasDropHintTimer = 0;
+
+function hideCanvasDropHint() {
+  window.clearTimeout(canvasDropHintTimer);
+  $("#canvasDropHint").hidden = true;
+}
+
+function showCanvasDropHint(count) {
+  const moduleId = ["bg", "imageEditor", "collage", "framed"].find(id => $(`#${id}`).classList.contains("active"));
+  const stage = {
+    bg: "#blueBgStage", imageEditor: "#imageEditorStage", collage: "#collageStage", framed: "#framedPreview",
+  }[moduleId];
+  if (!stage || !$(stage).offsetParent) return;
+  const text = {
+    bg: () => "松开鼠标，添加到画布",
+    collage: () => "松开鼠标，添加到拼贴墙",
+    imageEditor: () => {
+      if (!imageEditorState.hasImage) return "松开鼠标，导入图片";
+      return imageEditorState.mode === "screen" ? "松开鼠标，作为要贴的截图" : "松开鼠标，在新画布中打开";
+    },
+    framed: () => {
+      if (count > 1) return "松开鼠标，每张截图放进一张画布";
+      return framedState.content.shot ? "松开鼠标，替换当前截图" : "松开鼠标，导入截图";
+    },
+  }[moduleId]();
+  const hint = $("#canvasDropHint");
+  const rect = $(stage).getBoundingClientRect();
+  Object.assign(hint.style, {
+    left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px`,
+  });
+  hint.firstElementChild.textContent = text;
+  hint.hidden = false;
+  window.clearTimeout(canvasDropHintTimer);
+  canvasDropHintTimer = window.setTimeout(hideCanvasDropHint, 500);
 }
 
 function imageModuleStatusText(moduleId, message) {
@@ -7875,6 +7929,7 @@ async function loadImageEditorFile(file, sourceBg = null) {
     imageEditorState.historyIndex = -1;
     imageEditorState.sourceBgMaterialId = sourceBg?.materialId ?? null;
     imageEditorState.sourceBgLayerId = sourceBg?.layerId ?? null;
+    imageEditorState.sourceFramed = sourceBg?.framed ?? null;
     imageEditorState.screen = null;
     pushImageEditorHistory();
     $("#imageEditorStage").classList.add("has-image");
@@ -14637,14 +14692,14 @@ function bind() {
     if (!draggingFiles(event)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
+    showCanvasDropHint(event.dataTransfer.items?.length || 1);
   });
   document.addEventListener("drop", event => {
     if (!draggingFiles(event)) return;
     event.preventDefault();
+    hideCanvasDropHint();
     if (typeof framedIsActive === "function" && framedIsActive()) {
-      const image = Array.from(event.dataTransfer?.files || []).find(file => file.type.startsWith("image/"));
-      if (image) framedLoadScreenshotFile(image);
-      else imageModuleStatusText("framed", "只支持导入图片文件。");
+      framedImportFiles(event.dataTransfer?.files);
       return;
     }
     if (typeof collageIsActive === "function" && collageIsActive()) {
@@ -14659,7 +14714,11 @@ function bind() {
       imageModuleStatusText(moduleId, "只支持导入图片文件。");
       return;
     }
-    importImageFilesIntoActiveModule(files).catch(error => {
+    const pastingScreen = imageEditorState.mode === "screen" && imageEditorState.hasImage;
+    const importing = moduleId === "imageEditor" && !pastingScreen
+      ? importImageEditorFiles(files)
+      : importImageFilesIntoActiveModule(files);
+    importing.catch(error => {
       imageModuleStatusText(moduleId, error?.message || "图片导入失败，请重试。");
     });
   });

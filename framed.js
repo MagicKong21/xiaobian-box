@@ -125,14 +125,16 @@ const FRAMED_SETTING_IDS = [
   "framedWindowShadow", "framedAppName", "framedSystem", "framedBackdrop", "framedBackdropColor",
 ];
 function createFramedContent() {
-  return { shot: null, shotName: "", shotUrl: "", shotCrops: null };
+  return { shot: null, shotFile: null, shotName: "", shotUrl: "", shotCrops: null };
 }
 const framedState = {
   // 当前画布的截图；其余字段由所有画布共用。
   content: createFramedContent(),
   wallpaper: null,
   customWallpaper: null,
-  dragDepth: 0,
+  // 截图在画布上的位置（画布像素），以及它是否被点选。
+  shotBounds: null,
+  selected: false,
   renderToken: 0,
   renderFrame: 0,
   wallpaperToken: 0,
@@ -626,6 +628,7 @@ function framedDrawScreenshotWindow(ctx, shot, crop, x, y, width, height, radius
   ctx.restore();
 }
 
+// 两个绘制函数都返回截图在屏幕里的可见范围，供点选和右键菜单判断位置。
 function framedDrawLaptopScreen(ctx, width, height, options) {
   const { shot, crop, wallpaper, fit, system } = options;
   if (fit === "cover") {
@@ -641,7 +644,7 @@ function framedDrawLaptopScreen(ctx, width, height, options) {
       sourceHeight,
       0, 0, width, height
     );
-    return;
+    return { x: 0, y: 0, width, height };
   }
 
   const unit = width / 1099;
@@ -669,6 +672,7 @@ function framedDrawLaptopScreen(ctx, width, height, options) {
     (width - windowWidth) / 2, windowY, windowWidth, windowHeight,
     options.windowRadius * unit, unit, options.windowShadow
   );
+  return { x: (width - windowWidth) / 2, y: windowY, width: windowWidth, height: windowHeight };
 }
 
 function framedDrawPhoneScreen(ctx, width, height, { shot, crop, wallpaper, fit }) {
@@ -680,6 +684,11 @@ function framedDrawPhoneScreen(ctx, width, height, { shot, crop, wallpaper, fit 
     shot, crop.x, crop.y, crop.width, crop.height,
     (width - drawWidth) / 2, (height - drawHeight) / 2, drawWidth, drawHeight
   );
+  const visibleWidth = Math.min(width, drawWidth);
+  const visibleHeight = Math.min(height, drawHeight);
+  return {
+    x: (width - visibleWidth) / 2, y: (height - visibleHeight) / 2, width: visibleWidth, height: visibleHeight,
+  };
 }
 
 // ---------- MacBook 机身 ----------
@@ -824,8 +833,7 @@ function framedLoadDockIcons() {
 function framedSyncControls(device) {
   const isWindowMode = device.kind === "laptop" && $("#framedFit").value === "contain";
   $("#framedWindowSection").hidden = !isWindowMode;
-  $("#framedCustomWallpaperLabel").hidden = $("#framedSystem").value !== "custom";
-  $("#framedBackdropColorLabel").hidden = $("#framedBackdrop").value !== "color";
+  $("#framedBackdropColorPreview").style.background = $("#framedBackdropColor").value;
   $("#framedWindowScaleValue").textContent = `${$("#framedWindowScale").value}%`;
   $("#framedWindowRadiusValue").textContent = $("#framedWindowRadius").value;
 }
@@ -844,7 +852,7 @@ async function framedRender() {
   if (!content.shot) {
     $("#framedExport").disabled = true;
     framedWorkspace.layout();
-    imageModuleStatusText("framed", "上传、拖入或直接粘贴一张截图");
+    imageModuleStatusText("framed", "把截图拖进画布，或直接粘贴");
     return;
   }
 
@@ -877,7 +885,7 @@ async function framedRender() {
 
   const screen = framedCreateCanvas(device.screen.width * deviceWidth, device.screen.height * deviceHeight);
   const drawScreen = device.kind === "laptop" ? framedDrawLaptopScreen : framedDrawPhoneScreen;
-  drawScreen(screen.ctx, screen.canvas.width, screen.canvas.height, {
+  const shotArea = drawScreen(screen.ctx, screen.canvas.width, screen.canvas.height, {
     shot: content.shot,
     crop: content.shotCrops[$("#framedTrim").checked ? "clean" : "full"],
     wallpaper: framedState.wallpaper,
@@ -940,6 +948,12 @@ async function framedRender() {
   ctx.drawImage(body.canvas, marginX, marginTop);
   ctx.restore();
 
+  framedState.shotBounds = {
+    x: marginX + device.screen.left * deviceWidth + shotArea.x,
+    y: marginTop + device.screen.top * deviceHeight + shotArea.y,
+    width: shotArea.width,
+    height: shotArea.height,
+  };
   canvas.style.visibility = "";
   framedWorkspace.layout();
   $("#framedExport").disabled = false;
@@ -971,34 +985,193 @@ function framedIsActive() {
   return Boolean($("#framed")?.classList.contains("active"));
 }
 
-async function framedLoadScreenshotFile(file) {
-  if (!file?.type?.startsWith("image/")) {
-    imageModuleStatusText("framed", "只支持导入图片文件");
-    return false;
-  }
-  // 读取期间可能切到别的画布，截图仍放进开始导入时的那个画布。
-  const content = framedState.content;
+// ---------- 截图的导入、点选、编辑和删除 ----------
+
+// 读取期间可能切到别的画布，截图仍放进开始导入时的那个画布。
+async function framedLoadScreenshotFile(file, content = framedState.content, { keepZoom = false } = {}) {
   try {
     const url = URL.createObjectURL(file);
     const image = await framedLoadImage(url);
     if (content.shotUrl) URL.revokeObjectURL(content.shotUrl);
     content.shotCrops = framedMeasureShot(image);
     content.shot = image;
+    content.shotFile = file;
     content.shotUrl = url;
     content.shotName = file.name;
     framedWorkspace.renderTabs();
     if (content === framedState.content) {
-      framedWorkspace.resetZoom();
-      framedRender();
+      if (!keepZoom) framedWorkspace.resetZoom();
+      framedState.selected = false;
+      await framedRender();
     }
     return true;
   } catch (error) {
     imageModuleStatusText("framed", "图片读取失败，请换一张图片");
     return false;
-  } finally {
-    // 粘贴、拖入的截图也显示文件名；读取失败时恢复为当前这张的名字。
-    setFileBoxName($("#framedFile"), framedState.content.shotName);
   }
+}
+
+// 单张：放进当前画布，已有截图就替换。多张：每张一张画布，当前画布空着就先用它。
+async function framedImportFiles(fileList) {
+  const files = Array.from(fileList || []).filter(file => file.type.startsWith("image/"));
+  if (!files.length) {
+    imageModuleStatusText("framed", "只支持导入图片文件");
+    return;
+  }
+  if (files.length === 1) {
+    await framedLoadScreenshotFile(files[0]);
+    return;
+  }
+  let target = framedState.content;
+  for (const [index, file] of files.entries()) {
+    if (target.shot) target = framedWorkspace.create();
+    if (!target) {
+      imageModuleStatusText("framed", `最多支持 ${BG_TAB_LIMIT} 个画布标签，还有 ${files.length - index} 张没有导入`);
+      return;
+    }
+    await framedLoadScreenshotFile(file, target);
+  }
+}
+
+function framedSyncSelection() {
+  const content = framedState.content;
+  const bounds = content.shot && framedState.selected ? framedState.shotBounds : null;
+  syncCanvasSelectionOverlay($("#framedPreview"), $("#framedCanvas"), $("#framedSelectionOverlay"), bounds);
+}
+
+function framedSelectShot(selected) {
+  framedState.selected = selected;
+  framedSyncSelection();
+}
+
+function framedShotAtEvent(event) {
+  const bounds = framedState.shotBounds;
+  const canvas = $("#framedCanvas");
+  const rect = canvas.getBoundingClientRect();
+  if (!framedState.content.shot || !bounds || !rect.width) return false;
+  const x = (event.clientX - rect.left) * canvas.width / rect.width;
+  const y = (event.clientY - rect.top) * canvas.height / rect.height;
+  return x >= bounds.x && x <= bounds.x + bounds.width && y >= bounds.y && y <= bounds.y + bounds.height;
+}
+
+function framedHideMenu() {
+  $("#framedContextMenu").hidden = true;
+}
+
+function framedShowMenu(event) {
+  const menu = $("#framedContextMenu");
+  menu.style.left = `${Math.min(event.clientX, window.innerWidth - 160)}px`;
+  menu.style.top = `${Math.min(event.clientY, window.innerHeight - 100)}px`;
+  menu.hidden = false;
+}
+
+function framedRemoveShot() {
+  framedHideMenu();
+  const content = framedState.content;
+  if (!content.shot) return;
+  URL.revokeObjectURL(content.shotUrl);
+  Object.assign(content, createFramedContent());
+  framedState.shotBounds = null;
+  framedSelectShot(false);
+  framedWorkspace.resetZoom();
+  framedWorkspace.renderTabs();
+  framedRender();
+}
+
+async function framedOpenInEditor() {
+  framedHideMenu();
+  const content = framedState.content;
+  const file = content.shotFile;
+  if (!file) return;
+  const hint = "编辑完成后按 Ctrl/⌘ S 同步回带框截图。";
+  // 这张截图已经在高级编辑里开着，就回到那张画布接着改。
+  const opened = imageEditorTabList.find(tab => (
+    tab.state.sourceFramed?.content === content && tab.state.sourceFramed.file === file
+  ));
+  if (!opened && imageEditorState.hasImage && imageEditorTabList.length >= IMAGE_EDITOR_TAB_LIMIT) {
+    imageModuleStatusText("framed", `高级编辑最多支持 ${IMAGE_EDITOR_TAB_LIMIT} 个画布标签，请先关掉一个`);
+    return;
+  }
+  showTab("imageEditor");
+  if (opened) {
+    switchImageEditorTab(opened.id);
+  } else {
+    if (imageEditorState.hasImage) createImageEditorTab();
+    await loadImageEditorFile(file, { framed: { content, file } });
+  }
+  imageEditorStatus(`已从带框截图打开；${hint}`);
+}
+
+// 高级编辑里按 ⌘S：把编辑结果放回原来那张带框截图。
+async function framedReceiveEdited(editor) {
+  const { content, file } = editor.sourceFramed;
+  const sourceExists = () => framedWorkspace.has(content) && content.shotFile === file;
+  const missing = "来源截图已不在带框截图里（可能已删除、替换，或画布已关闭），无法同步。";
+  if (!sourceExists()) {
+    imageEditorStatus(missing);
+    return false;
+  }
+  const blob = await new Promise(resolve => editor.documentCanvas.toBlob(resolve, "image/png"));
+  if (!blob) throw new Error("生成编辑结果失败，请重试。");
+  if (!sourceExists()) {
+    imageEditorStatus(missing);
+    return false;
+  }
+  const edited = new File([blob], `${file.name.replace(/\.[^.]+$/, "")}.png`, { type: "image/png" });
+  if (!await framedLoadScreenshotFile(edited, content, { keepZoom: true })) {
+    throw new Error("同步失败，请重试。");
+  }
+  editor.sourceFramed = { content, file: edited };
+  imageEditorStatus("已同步到带框截图。");
+  return true;
+}
+
+// ---------- 侧边栏里的设备缩略图 ----------
+
+let framedThumbsDrawn = false;
+
+function framedDrawDeviceThumbs() {
+  if (framedThumbsDrawn) return;
+  framedThumbsDrawn = true;
+  $$("[data-device-thumb]").forEach(async canvas => {
+    const device = framedDevices[canvas.dataset.deviceThumb];
+    const scale = Math.min(176 / device.width, 112 / device.height);
+    try {
+      const frame = await framedLoadDeviceFrame(device);
+      canvas.width = Math.round(device.width * scale);
+      canvas.height = Math.round(device.height * scale);
+      const ctx = canvas.getContext("2d");
+      ctx.imageSmoothingQuality = "high";
+      ctx.scale(scale, scale);
+      const x = device.screen.left * device.width;
+      const y = device.screen.top * device.height;
+      const width = device.screen.width * device.width;
+      const height = device.screen.height * device.height;
+      const paint = (target, left, top) => {
+        target.fillStyle = framedGradient(target, left, top, left + width, top + height, [[0, "#2f6bff"], [1, "#9ed0ff"]]);
+      };
+      if (device.finish) {
+        const screen = framedCreateCanvas(width, height);
+        paint(screen.ctx, 0, 0);
+        screen.ctx.fillRect(0, 0, width, height);
+        framedDrawMacbook(ctx, screen.canvas, device.finish);
+        return;
+      }
+      if (!device.official) ctx.drawImage(frame, 0, 0, device.width, device.height);
+      paint(ctx, x, y);
+      ctx.beginPath();
+      ctx.roundRect(x, y, width, height, device.aperture.radius);
+      ctx.fill();
+      if (device.official) ctx.drawImage(frame, 0, 0, device.width, device.height);
+    } catch (error) {
+      framedThumbsDrawn = false;   // 素材没读到，下次进入模块时重画
+    }
+  });
+}
+
+function framedShowDeviceGroup(group) {
+  $$("[data-device-group]").forEach(button => button.classList.toggle("active", button.dataset.deviceGroup === group));
+  $$("[data-device-list]").forEach(list => { list.hidden = list.dataset.deviceList !== group; });
 }
 
 function framedShowContent(content) {
@@ -1007,7 +1180,9 @@ function framedShowContent(content) {
   framedState.renderToken += 1;
   $("#framedCanvas").style.visibility = "hidden";
   $("#framedExport").disabled = true;
-  setFileBoxName($("#framedFile"), content.shotName);
+  framedState.shotBounds = null;
+  framedState.selected = false;
+  framedShowDeviceGroup(framedDevices[$("#framedDevice").value]?.official ? "official" : "drawn");
   framedSetWallpaper();
 }
 
@@ -1015,7 +1190,7 @@ function framedImportClipboard(event) {
   const files = clipboardImageFiles(event);
   if (!files.length) return false;
   event.preventDefault();
-  framedLoadScreenshotFile(files[0]);
+  framedImportFiles(files);
   return true;
 }
 
@@ -1039,6 +1214,8 @@ async function framedUseCustomWallpaper(file) {
   const wallpaper = await framedLoadImage(URL.createObjectURL(file));
   framedState.customWallpaper = wallpaper;
   framedState.wallpaperCache.set("custom", wallpaper);
+  $("#framedCustomPreview").style.backgroundImage = `url("${wallpaper.src}")`;
+  $("#framedCustomTile").classList.add("has-wallpaper");
   if ($("#framedSystem").value === "custom") framedSetWallpaper();
 }
 
@@ -1048,7 +1225,6 @@ async function framedRestoreCustomWallpaper() {
     // 读取期间用户已经另选了一张，就不再覆盖。
     if (!saved || framedState.customWallpaper) return;
     await framedUseCustomWallpaper(saved.file);
-    setFileBoxName($("#framedCustomWallpaper"), saved.name);
   } catch (error) { /* 浏览器禁用存储时只是不记忆 */ }
 }
 
@@ -1062,16 +1238,27 @@ function framedLegacySettings() {
 
 function bindFramedScreenshot() {
   $("#framedEmptyImport").onclick = () => $("#framedFile").click();
-  $("#framedFile").onchange = async event => {
-    const file = event.target.files[0];
-    if (file) await framedLoadScreenshotFile(file);
+  $("#framedFile").onchange = event => {
+    framedImportFiles(event.target.files);
     event.target.value = "";
   };
+  $$("[data-device-group]").forEach(button => {
+    button.onclick = () => framedShowDeviceGroup(button.dataset.deviceGroup);
+  });
+  // 还没有自定义壁纸时，点这一格就去选图片；有了以后点它是使用，角上的小按钮是更换。
+  $("#framedCustomTile [data-value]").addEventListener("click", event => {
+    if (framedState.customWallpaper) return;
+    event.stopPropagation();
+    $("#framedCustomWallpaper").click();
+  });
+  $("#framedCustomReplace").onclick = () => $("#framedCustomWallpaper").click();
   $("#framedCustomWallpaper").onchange = async event => {
     const file = event.target.files[0];
+    event.target.value = "";
     if (!file) return;
     try {
       await framedUseCustomWallpaper(file);
+      chooseSelectValue($("#framedSystem"), "custom");
     } catch (error) {
       imageModuleStatusText("framed", "自定义壁纸读取失败，请换一张图片");
       return;
@@ -1083,9 +1270,14 @@ function bindFramedScreenshot() {
   ["#framedDevice", "#framedFit", "#framedTrim", "#framedBackdrop", "#framedShadow", "#framedWindowShadow"].forEach(selector => {
     $(selector).onchange = framedScheduleRender;
   });
-  ["#framedAppName", "#framedWindowScale", "#framedWindowRadius", "#framedBackdropColor"].forEach(selector => {
+  ["#framedAppName", "#framedWindowScale", "#framedWindowRadius"].forEach(selector => {
     $(selector).oninput = framedScheduleRender;
   });
+  // 挑了颜色就直接切到纯色背景。
+  $("#framedBackdropColor").oninput = () => {
+    chooseSelectValue($("#framedBackdrop"), "color");
+    framedScheduleRender();
+  };
   $("#framedExport").onclick = () => $("#framedCanvas").toBlob(blob => {
     if (blob) downloadBlob(blob, `带框截图-${$("#framedDevice").value}.png`);
   }, "image/png");
@@ -1094,7 +1286,9 @@ function bindFramedScreenshot() {
   const stage = $("#framedPreview");
   const canvas = $("#framedCanvas");
   let pan = null;
+  let panned = false;
   canvas.addEventListener("pointerdown", event => {
+    panned = false;
     if (event.button !== 0 || framedWorkspace.zoom() <= 1.001) return;
     canvas.setPointerCapture(event.pointerId);
     pan = { x: event.clientX, y: event.clientY, left: stage.scrollLeft, top: stage.scrollTop };
@@ -1102,6 +1296,7 @@ function bindFramedScreenshot() {
   });
   canvas.addEventListener("pointermove", event => {
     if (!pan) return;
+    if (Math.hypot(event.clientX - pan.x, event.clientY - pan.y) > 4) panned = true;
     stage.scrollLeft = pan.left - (event.clientX - pan.x);
     stage.scrollTop = pan.top - (event.clientY - pan.y);
   });
@@ -1110,40 +1305,32 @@ function bindFramedScreenshot() {
     canvas.classList.remove("is-dragging");
   }));
 
-  const workbench = $(".framed-workbench");
-  const hasFiles = event => Array.from(event.dataTransfer?.types || []).includes("Files");
-  const setDragState = active => {
-    workbench.classList.toggle("is-dragging-file", active);
-    $("#framedDropHint").hidden = !active;
-  };
-  workbench.addEventListener("dragenter", event => {
-    if (!hasFiles(event)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    framedState.dragDepth += 1;
-    setDragState(true);
+  // 点截图选中，点别处取消；右键截图打开菜单。
+  stage.addEventListener("click", event => {
+    if (!panned) framedSelectShot(framedShotAtEvent(event));
   });
-  workbench.addEventListener("dragover", event => {
-    if (!hasFiles(event)) return;
+  stage.addEventListener("contextmenu", event => {
+    if (!framedShotAtEvent(event)) return;
     event.preventDefault();
-    event.stopPropagation();
-    event.dataTransfer.dropEffect = "copy";
+    framedSelectShot(true);
+    framedShowMenu(event);
   });
-  workbench.addEventListener("dragleave", event => {
-    event.stopPropagation();
-    framedState.dragDepth = Math.max(0, framedState.dragDepth - 1);
-    if (!framedState.dragDepth) setDragState(false);
+  stage.addEventListener("scroll", framedSyncSelection);
+  $("#framedEditShot").onclick = () => framedOpenInEditor().catch(error => imageEditorStatus(error.message));
+  $("#framedDeleteShot").onclick = framedRemoveShot;
+  document.addEventListener("pointerdown", event => {
+    if (!event.target.closest("#framedContextMenu")) framedHideMenu();
   });
-  workbench.addEventListener("drop", event => {
-    if (!hasFiles(event)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    framedState.dragDepth = 0;
-    setDragState(false);
-    const files = Array.from(event.dataTransfer?.files || []);
-    const image = files.find(file => file.type.startsWith("image/"));
-    if (image) framedLoadScreenshotFile(image);
-    else imageModuleStatusText("framed", "只支持导入图片文件");
+  document.addEventListener("keydown", event => {
+    if (!framedIsActive() || !framedState.selected) return;
+    if (event.target?.matches?.('textarea, select, input:not([type="checkbox"])')) return;
+    if (event.key === "Escape") {
+      framedHideMenu();
+      framedSelectShot(false);
+    } else if ((event.key === "Delete" || event.key === "Backspace") && !event.metaKey && !event.ctrlKey) {
+      event.preventDefault();
+      framedRemoveShot();
+    }
   });
 
   framedWorkspace.create();
@@ -1161,8 +1348,10 @@ const framedWorkspace = createCanvasWorkspace({
   hasContent: content => Boolean(content.shot),
   naturalSize: () => $("#framedCanvas"),
   show: framedShowContent,
+  onLayout: framedSyncSelection,
   dispose: content => { if (content.shotUrl) URL.revokeObjectURL(content.shotUrl); },
   status: message => imageModuleStatusText("framed", message),
 });
 
 bindFramedScreenshot();
+if (framedIsActive()) framedDrawDeviceThumbs();

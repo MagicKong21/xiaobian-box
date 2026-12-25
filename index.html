@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#ffffff">
   <title>小编盒子</title>
   <link rel="icon" type="image/png" href="./assets/xiaobian-box-dragon-logo.png">
-  <link rel="stylesheet" href="./styles.css?v=20261225-library1">
+  <link rel="stylesheet" href="./styles.css?v=20261225-inspector1">
 </head>
 <body>
   <nav class="tabs" aria-label="工具导航">
@@ -764,63 +764,47 @@
             <button id="collageEmptyImport" class="canvas-empty-import" type="button">导入截图</button>
           </div>
         </div>
-        <aside class="image-editor-inspector collage-inspector" aria-label="拼贴墙参数">
-          <section class="collage-section">
-            <h3>排版</h3>
-            <label class="bg-effect-control">
-              <span class="bg-effect-control-heading"><span>画布比例</span></span>
-              <select id="collageRatio">
+        <aside class="image-editor-inspector workspace-inspector collage-inspector" aria-label="拼贴墙参数">
+          <section class="workspace-section">
+            <h3>画布</h3>
+            <div class="bg-effect-control">
+              <span class="bg-effect-control-heading"><span>画布比例</span><strong data-tiles-value="collageRatio"></strong></span>
+              <select id="collageRatio" hidden>
                 <option value="1.333">4 : 3</option>
                 <option value="1">1 : 1</option>
                 <option value="0.75">3 : 4</option>
                 <option value="1.778">16 : 9</option>
               </select>
-            </label>
-            <label class="bg-effect-control">
-              <span class="bg-effect-control-heading"><span>卡片大小</span><strong id="collageSizeValue">30%</strong></span>
-              <input id="collageSize" type="range" min="15" max="60" value="30" data-unit="%">
-            </label>
-            <label class="bg-effect-control">
-              <span class="bg-effect-control-heading"><span>间距</span><strong id="collageGapValue">3%</strong></span>
-              <input id="collageGap" type="range" min="0" max="10" step="0.5" value="3" data-unit="%">
-            </label>
-            <label class="bg-effect-control">
-              <span class="bg-effect-control-heading"><span>错落</span><strong id="collageStaggerValue">35%</strong></span>
-              <input id="collageStagger" type="range" min="0" max="80" value="35" data-unit="%">
-            </label>
-            <label class="bg-effect-control">
-              <span class="bg-effect-control-heading"><span>倾斜角度</span><strong id="collageAngleValue">12°</strong></span>
-              <input id="collageAngle" type="range" min="-30" max="30" value="12" data-unit="°">
-            </label>
-            <label class="bg-effect-control">
-              <span class="bg-effect-control-heading"><span>圆角</span><strong id="collageRadiusValue">20 px</strong></span>
-              <input id="collageRadius" type="range" min="0" max="60" value="20" data-unit=" px">
-            </label>
-            <label class="bg-effect-control">
-              <span class="bg-effect-control-heading"><span>阴影</span><strong id="collageShadowValue">40%</strong></span>
-              <input id="collageShadow" type="range" min="0" max="100" value="40" data-unit="%">
-            </label>
+              <div class="option-tiles" data-tiles-for="collageRatio" role="group" aria-label="画布比例">
+                <button class="option-tile" type="button" data-value="1.333"><span class="option-ratio" style="width:24px;height:18px"></span><span>4 : 3</span></button>
+                <button class="option-tile" type="button" data-value="1"><span class="option-ratio" style="width:20px;height:20px"></span><span>1 : 1</span></button>
+                <button class="option-tile" type="button" data-value="0.75"><span class="option-ratio" style="width:18px;height:24px"></span><span>3 : 4</span></button>
+                <button class="option-tile" type="button" data-value="1.778"><span class="option-ratio" style="width:28px;height:16px"></span><span>16 : 9</span></button>
+              </div>
+            </div>
+            <label class="bg-effect-switch-row"><input id="collagePreviewBg" type="checkbox"> 用浅灰底预览</label>
+          </section>
+          <section class="workspace-section">
+            <h3>排版</h3>
+            <label class="bg-effect-control"><span class="bg-effect-control-heading"><span>卡片大小</span><strong id="collageSizeValue">30%</strong></span><input id="collageSize" type="range" min="15" max="60" value="30" data-unit="%"></label>
+            <label class="bg-effect-control"><span class="bg-effect-control-heading"><span>间距</span><strong id="collageGapValue">3%</strong></span><input id="collageGap" type="range" min="0" max="10" step="0.5" value="3" data-unit="%"></label>
+            <label class="bg-effect-control"><span class="bg-effect-control-heading"><span>错落</span><strong id="collageStaggerValue">35%</strong></span><input id="collageStagger" type="range" min="0" max="80" value="35" data-unit="%"></label>
+            <label class="bg-effect-control"><span class="bg-effect-control-heading"><span>倾斜角度</span><strong id="collageAngleValue">12°</strong></span><input id="collageAngle" type="range" min="-30" max="30" value="12" data-unit="°"></label>
             <label class="bg-effect-switch-row"><input id="collageRepeat" type="checkbox" checked> 重复素材铺满画面</label>
           </section>
-          <section class="collage-section">
+          <section class="workspace-section">
+            <h3>卡片样式</h3>
+            <label class="bg-effect-control"><span class="bg-effect-control-heading"><span>圆角</span><strong id="collageRadiusValue">20 px</strong></span><input id="collageRadius" type="range" min="0" max="60" value="20" data-unit=" px"></label>
+            <label class="bg-effect-control"><span class="bg-effect-control-heading"><span>阴影</span><strong id="collageShadowValue">40%</strong></span><input id="collageShadow" type="range" min="0" max="100" value="40" data-unit="%"></label>
+          </section>
+          <section class="workspace-section">
             <h3>边缘淡出</h3>
-            <label class="bg-effect-control">
-              <span class="bg-effect-control-heading"><span>左</span><strong id="collageFadeLeftValue">35%</strong></span>
-              <input id="collageFadeLeft" type="range" min="0" max="60" value="35" data-unit="%">
-            </label>
-            <label class="bg-effect-control">
-              <span class="bg-effect-control-heading"><span>右</span><strong id="collageFadeRightValue">5%</strong></span>
-              <input id="collageFadeRight" type="range" min="0" max="60" value="5" data-unit="%">
-            </label>
-            <label class="bg-effect-control">
-              <span class="bg-effect-control-heading"><span>上</span><strong id="collageFadeTopValue">15%</strong></span>
-              <input id="collageFadeTop" type="range" min="0" max="60" value="15" data-unit="%">
-            </label>
-            <label class="bg-effect-control">
-              <span class="bg-effect-control-heading"><span>下</span><strong id="collageFadeBottomValue">25%</strong></span>
-              <input id="collageFadeBottom" type="range" min="0" max="60" value="25" data-unit="%">
-            </label>
-            <label class="bg-effect-switch-row"><input id="collagePreviewBg" type="checkbox"> 用浅灰底预览</label>
+            <div class="workspace-pair-grid">
+            <label class="bg-effect-control"><span class="bg-effect-control-heading"><span>左</span><strong id="collageFadeLeftValue">35%</strong></span><input id="collageFadeLeft" type="range" min="0" max="60" value="35" data-unit="%"></label>
+            <label class="bg-effect-control"><span class="bg-effect-control-heading"><span>右</span><strong id="collageFadeRightValue">5%</strong></span><input id="collageFadeRight" type="range" min="0" max="60" value="5" data-unit="%"></label>
+            <label class="bg-effect-control"><span class="bg-effect-control-heading"><span>上</span><strong id="collageFadeTopValue">15%</strong></span><input id="collageFadeTop" type="range" min="0" max="60" value="15" data-unit="%"></label>
+            <label class="bg-effect-control"><span class="bg-effect-control-heading"><span>下</span><strong id="collageFadeBottomValue">25%</strong></span><input id="collageFadeBottom" type="range" min="0" max="60" value="25" data-unit="%"></label>
+            </div>
           </section>
           <p class="image-editor-inspector-note">在画布上拖动可平移卡片墙，双击回到居中。导出为透明 PNG，宽 2000 px。</p>
         </aside>
@@ -938,6 +922,7 @@
     </section>
     <section id="framed" class="panel">
       <div class="framed-workbench">
+        <input id="framedFile" type="file" accept="image/*" multiple hidden>
         <div id="framedTabBar" class="bg-canvas-tab-bar workspace-tab-bar">
           <div id="framedTabs" class="bg-canvas-tabs" role="tablist" aria-label="带框截图画布标签页"></div>
           <button id="framedAddTabButton" class="bg-canvas-tab-add" type="button" aria-label="新建空白画布" title="新建空白画布"><span class="bg-canvas-tab-add-symbol" aria-hidden="true">＋</span></button>
@@ -945,44 +930,106 @@
         <div class="framed-stage">
           <div id="framedPreview" class="image-editor-stage framed-preview">
             <canvas id="framedCanvas" width="2400" height="1600" aria-label="带框截图预览"></canvas>
-            <div id="framedDropHint" class="framed-drop-hint" hidden>松开鼠标，导入截图</div>
-            <div id="framedEmpty" class="annotation-placeholder"><button id="framedEmptyImport" class="canvas-empty-import" type="button">上传截图</button></div>
+            <div id="framedSelectionOverlay" class="image-editor-selection-overlay canvas-selection-overlay" hidden></div>
+            <div id="framedEmpty" class="annotation-placeholder"><button id="framedEmptyImport" class="canvas-empty-import" type="button">导入截图</button></div>
           </div>
-          <div id="framedStatus" class="annotation-status muted">上传、拖入或直接粘贴一张截图</div>
+          <div id="framedStatus" class="annotation-status muted">把截图拖进画布，或直接粘贴</div>
         </div>
-        <aside class="framed-inspector" aria-label="带框截图设置">
-          <section class="collage-section">
-            <h3>截图</h3>
-            <label class="framed-file-input">截图文件<input id="framedFile" type="file" accept="image/*"></label>
-            <label class="framed-check"><input id="framedTrim" type="checkbox" checked>自动裁掉截图杂边</label>
-          </section>
-          <section class="collage-section">
+        <aside class="image-editor-inspector workspace-inspector framed-inspector" aria-label="带框截图设置">
+          <section class="workspace-section">
             <h3>设备</h3>
-            <label class="bg-effect-control"><span class="bg-effect-control-heading"><span>设备型号</span></span><select id="framedDevice"><optgroup label="官网版"><option value="officialMacbookSilver">MacBook Pro 16 英寸 银色</option><option value="officialMacbookBlack">MacBook Pro 14 英寸 深空黑</option><option value="officialSurfacePlatinum">Surface Laptop 亮铂金</option><option value="officialSurfaceBlack">Surface Laptop 典雅黑</option><option value="officialIphone">iPhone 18 Pro</option><option value="officialGalaxy">Samsung Galaxy S26 Ultra</option></optgroup><optgroup label="重绘版"><option value="macbookSilver">MacBook Pro 银色</option><option value="macbookBlack">MacBook Pro 深空黑</option><option value="surface">Surface Laptop 13.8 英寸</option><option value="iphone">iPhone 18 Pro</option><option value="galaxy">Samsung Galaxy S25 Ultra</option></optgroup></select></label>
-            <label class="bg-effect-control"><span class="bg-effect-control-heading"><span>截图适配</span></span><select id="framedFit"><option value="contain">完整显示</option><option value="cover">铺满屏幕</option></select></label>
-            <label class="framed-check"><input id="framedShadow" type="checkbox">设备阴影</label>
+            <div class="bg-effect-control">
+              <span class="bg-effect-control-heading"><span>设备型号</span><strong data-tiles-value="framedDevice"></strong></span>
+              <select id="framedDevice" hidden><optgroup label="官网版"><option value="officialMacbookSilver">MacBook Pro 16 英寸 银色</option><option value="officialMacbookBlack">MacBook Pro 14 英寸 深空黑</option><option value="officialSurfacePlatinum">Surface Laptop 亮铂金</option><option value="officialSurfaceBlack">Surface Laptop 典雅黑</option><option value="officialIphone">iPhone 18 Pro</option><option value="officialGalaxy">Samsung Galaxy S26 Ultra</option></optgroup><optgroup label="重绘版"><option value="macbookSilver">MacBook Pro 银色</option><option value="macbookBlack">MacBook Pro 深空黑</option><option value="surface">Surface Laptop 13.8 英寸</option><option value="iphone">iPhone 18 Pro</option><option value="galaxy">Samsung Galaxy S25 Ultra</option></optgroup></select>
+              <div class="cover-shape-toggle" role="group" aria-label="设备框版本">
+                <button type="button" data-device-group="official" title="官网产品图">官网版</button>
+                <button type="button" data-device-group="drawn" title="矢量重绘">重绘版</button>
+              </div>
+              <div data-tiles-for="framedDevice" role="group" aria-label="设备型号">
+                <div class="option-tiles" data-device-list="official">
+                  <button class="option-tile option-tile-device" type="button" data-value="officialMacbookSilver"><canvas data-device-thumb="officialMacbookSilver" width="1" height="1"></canvas><span>MacBook 16</span></button>
+                  <button class="option-tile option-tile-device" type="button" data-value="officialMacbookBlack"><canvas data-device-thumb="officialMacbookBlack" width="1" height="1"></canvas><span>MacBook 14</span></button>
+                  <button class="option-tile option-tile-device" type="button" data-value="officialSurfacePlatinum"><canvas data-device-thumb="officialSurfacePlatinum" width="1" height="1"></canvas><span>Surface 铂金</span></button>
+                  <button class="option-tile option-tile-device" type="button" data-value="officialSurfaceBlack"><canvas data-device-thumb="officialSurfaceBlack" width="1" height="1"></canvas><span>Surface 黑</span></button>
+                  <button class="option-tile option-tile-device" type="button" data-value="officialIphone"><canvas data-device-thumb="officialIphone" width="1" height="1"></canvas><span>iPhone 18 Pro</span></button>
+                  <button class="option-tile option-tile-device" type="button" data-value="officialGalaxy"><canvas data-device-thumb="officialGalaxy" width="1" height="1"></canvas><span>Galaxy S26</span></button>
+                </div>
+                <div class="option-tiles" data-device-list="drawn" hidden>
+                  <button class="option-tile option-tile-device" type="button" data-value="macbookSilver"><canvas data-device-thumb="macbookSilver" width="1" height="1"></canvas><span>MacBook 银</span></button>
+                  <button class="option-tile option-tile-device" type="button" data-value="macbookBlack"><canvas data-device-thumb="macbookBlack" width="1" height="1"></canvas><span>MacBook 黑</span></button>
+                  <button class="option-tile option-tile-device" type="button" data-value="surface"><canvas data-device-thumb="surface" width="1" height="1"></canvas><span>Surface 13.8</span></button>
+                  <button class="option-tile option-tile-device" type="button" data-value="iphone"><canvas data-device-thumb="iphone" width="1" height="1"></canvas><span>iPhone 18 Pro</span></button>
+                  <button class="option-tile option-tile-device" type="button" data-value="galaxy"><canvas data-device-thumb="galaxy" width="1" height="1"></canvas><span>Galaxy S25</span></button>
+                </div>
+              </div>
+            </div>
+            <label class="bg-effect-switch-row"><input id="framedShadow" type="checkbox"> 设备阴影</label>
           </section>
-          <section id="framedWindowSection" class="collage-section">
+          <section class="workspace-section">
+            <h3>截图</h3>
+            <div class="bg-effect-control">
+              <select id="framedFit" hidden><option value="contain">完整显示</option><option value="cover">铺满屏幕</option></select>
+              <div class="option-tiles" data-tiles-for="framedFit" role="group" aria-label="截图适配">
+                <button class="option-tile" type="button" data-value="contain"><span class="tool-symbol tool-symbol-fit-contain"></span><span>完整显示</span></button>
+                <button class="option-tile" type="button" data-value="cover"><span class="tool-symbol tool-symbol-fit-cover"></span><span>铺满屏幕</span></button>
+              </div>
+            </div>
+            <label class="bg-effect-switch-row"><input id="framedTrim" type="checkbox" checked> 自动裁掉截图杂边</label>
+          </section>
+          <section id="framedWindowSection" class="workspace-section">
             <h3>软件窗口</h3>
             <label class="bg-effect-control"><span class="bg-effect-control-heading"><span>窗口大小</span><strong id="framedWindowScaleValue">75%</strong></span><input id="framedWindowScale" type="range" value="75" min="30" max="96" step="1"></label>
             <label class="bg-effect-control"><span class="bg-effect-control-heading"><span>窗口圆角</span><strong id="framedWindowRadiusValue">0</strong></span><input id="framedWindowRadius" type="range" value="0" min="0" max="30" step="1"></label>
-            <label class="framed-check"><input id="framedWindowShadow" type="checkbox">窗口阴影</label>
-            <label class="framed-file-input">菜单栏软件名<input id="framedAppName" type="text" maxlength="24" placeholder="访达"></label>
+            <label class="bg-effect-switch-row"><input id="framedWindowShadow" type="checkbox"> 窗口阴影</label>
+            <label class="bg-effect-control"><span class="bg-effect-control-heading"><span>菜单栏软件名</span></span><input id="framedAppName" type="text" maxlength="24" placeholder="访达"></label>
           </section>
-          <section class="collage-section">
+          <section class="workspace-section">
             <h3>桌面与背景</h3>
-            <label class="bg-effect-control"><span class="bg-effect-control-heading"><span>系统壁纸</span></span><select id="framedSystem"><option value="macosBlue">macOS 深蓝流光</option><option value="macos27">macOS 27</option><option value="macos26">macOS 26</option><option value="macos15">macOS 15</option><option value="windows11">Windows 11</option><option value="windows10">Windows 10</option><option value="windowsxp">Windows XP</option><option value="custom">自定义壁纸</option></select></label>
-            <label id="framedCustomWallpaperLabel" class="framed-file-input" hidden>自定义壁纸<input id="framedCustomWallpaper" type="file" accept="image/*"></label>
-            <label class="bg-effect-control"><span class="bg-effect-control-heading"><span>画面背景</span></span><select id="framedBackdrop"><option value="starry">星空蓝</option><option value="transparent" selected>透明</option><option value="color">纯色</option></select></label>
-            <label id="framedBackdropColorLabel" class="framed-file-input" hidden>背景颜色<input id="framedBackdropColor" type="color" value="#e8eef8"></label>
+            <div class="bg-effect-control">
+              <span class="bg-effect-control-heading"><span>系统壁纸</span><strong data-tiles-value="framedSystem"></strong></span>
+              <select id="framedSystem" hidden><option value="macosBlue">macOS 深蓝流光</option><option value="macos27">macOS 27</option><option value="macos26">macOS 26</option><option value="macos15">macOS 15</option><option value="windows11">Windows 11</option><option value="windows10">Windows 10</option><option value="windowsxp">Windows XP</option><option value="custom">自定义壁纸</option></select>
+              <input id="framedCustomWallpaper" type="file" accept="image/*" hidden>
+              <div class="bg-background-tile-grid" data-tiles-for="framedSystem" role="group" aria-label="系统壁纸">
+                <button class="bg-background-tile" type="button" data-value="macosBlue"><span class="bg-background-tile-preview"><img src="./assets/wallpapers/blue-flow.jpg" alt="" loading="lazy" decoding="async" draggable="false"></span></button>
+                <button class="bg-background-tile" type="button" data-value="macos27"><span class="bg-background-tile-preview"><img src="./assets/wallpapers/macos-27-golden-gate.jpg" alt="" loading="lazy" decoding="async" draggable="false"></span></button>
+                <button class="bg-background-tile" type="button" data-value="macos26"><span class="bg-background-tile-preview"><img src="./assets/wallpapers/macos-26-tahoe.jpg" alt="" loading="lazy" decoding="async" draggable="false"></span></button>
+                <button class="bg-background-tile" type="button" data-value="macos15"><span class="bg-background-tile-preview"><img src="./assets/wallpapers/macos-15-sequoia.webp" alt="" loading="lazy" decoding="async" draggable="false"></span></button>
+                <button class="bg-background-tile" type="button" data-value="windows11"><span class="bg-background-tile-preview"><img src="./assets/wallpapers/windows-11.jpg" alt="" loading="lazy" decoding="async" draggable="false"></span></button>
+                <button class="bg-background-tile" type="button" data-value="windows10"><span class="bg-background-tile-preview"><img src="./assets/wallpapers/windows-10-full.jpg" alt="" loading="lazy" decoding="async" draggable="false"></span></button>
+                <button class="bg-background-tile" type="button" data-value="windowsxp"><span class="bg-background-tile-preview"><img src="./assets/wallpapers/windows-xp.jpg" alt="" loading="lazy" decoding="async" draggable="false"></span></button>
+                <div id="framedCustomTile" class="bg-background-tile-slot">
+                  <button class="bg-background-tile" type="button" data-value="custom"><span id="framedCustomPreview" class="bg-background-tile-preview framed-custom-preview"><span class="tool-symbol tool-symbol-import" aria-hidden="true"></span></span></button>
+                  <button id="framedCustomReplace" class="framed-custom-replace" type="button" aria-label="更换自定义壁纸" title="更换自定义壁纸"><span class="tool-symbol tool-symbol-pen" aria-hidden="true"></span></button>
+                </div>
+              </div>
+            </div>
+            <div class="bg-effect-control">
+              <span class="bg-effect-control-heading"><span>画面背景</span><strong data-tiles-value="framedBackdrop"></strong></span>
+              <select id="framedBackdrop" hidden><option value="starry">星空蓝</option><option value="transparent" selected>透明</option><option value="color">纯色</option></select>
+              <div class="bg-background-tile-grid" data-tiles-for="framedBackdrop" role="group" aria-label="画面背景">
+                <button class="bg-background-tile" type="button" data-value="transparent"><span class="bg-background-tile-preview bg-tile-transparent"></span></button>
+                <button class="bg-background-tile" type="button" data-value="starry"><span class="bg-background-tile-preview framed-tile-starry"></span></button>
+                <div class="bg-background-tile-slot">
+                  <button class="bg-background-tile" type="button" data-value="color"><span id="framedBackdropColorPreview" class="bg-background-tile-preview"></span></button>
+                  <input id="framedBackdropColor" class="bg-background-color-picker" type="color" value="#e8eef8" aria-label="选择背景颜色" title="选择背景颜色">
+                </div>
+              </div>
+            </div>
           </section>
-          <p class="image-editor-inspector-note">上传、拖入或直接粘贴软件截图。需要透明底时，把「画面背景」改成「透明」再导出。</p>
+          <p class="image-editor-inspector-note">把截图拖进画布或直接粘贴即可导入；右键画布上的截图，可以进入高级编辑或删除。</p>
         </aside>
       </div>
     </section>
   </main>
 
   <div class="tool-version"><img src="./assets/xiaobian-box-dragon-logo.png" alt="" aria-hidden="true">小编盒子</div>
+
+  <div id="canvasDropHint" class="canvas-drop-hint" aria-hidden="true" hidden><span></span></div>
+
+  <div id="framedContextMenu" class="blue-bg-context-menu" role="menu" hidden>
+    <button id="framedEditShot" type="button" role="menuitem">高级编辑</button>
+    <button id="framedDeleteShot" class="context-danger" type="button" role="menuitem">删除</button>
+  </div>
 
   <div id="collageContextMenu" class="blue-bg-context-menu" role="menu" hidden>
     <button id="collageMoveUp" type="button" role="menuitem">上移一位</button>
@@ -995,10 +1042,10 @@
   </div>
 
   <script src="./library.js?v=20261225-library1"></script>
-  <script src="./app.js?v=20261225-library1"></script>
-  <script src="./controls.js?v=20261223-controls1"></script>
-  <script src="./workspace.js?v=20261223-workspace1"></script>
-  <script src="./collage.js?v=20261225-library1"></script>
-  <script src="./framed.js?v=20261225-corners1"></script>
+  <script src="./app.js?v=20261225-inspector1"></script>
+  <script src="./controls.js?v=20261225-inspector1"></script>
+  <script src="./workspace.js?v=20261225-inspector1"></script>
+  <script src="./collage.js?v=20261225-inspector1"></script>
+  <script src="./framed.js?v=20261225-inspector1"></script>
 </body>
 </html>
