@@ -10,6 +10,13 @@
   --brand-dark: #0958d9;
   --control-hover: #dbeafe;
   --corner-smooth: 1;
+  /* 圆角只用三档：面板和画布区、卡片和弹出菜单、按钮和输入框。 */
+  --radius-panel: calc(12px * var(--corner-smooth));
+  --radius-card: calc(10px * var(--corner-smooth));
+  --radius-control: calc(8px * var(--corner-smooth));
+  /* 右侧参数面板和工具栏的宽度。四个模块共用，面板左边缘才会在同一条线上。 */
+  --workspace-inspector-width: 240px;
+  --workspace-toolbar-width: 62px;
 }
 
 /* 界面圆角统一用苹果风连续曲线。曲线从更远处开始弯，所以半径同步放大 1.53 倍，
@@ -58,7 +65,7 @@ p { margin: 4px 0 0; }
   gap: 3px;
   padding: 3px;
   border: 1px solid #e6e9ef;
-  border-radius: calc(10px * var(--corner-smooth));
+  border-radius: var(--radius-panel);
   background: #f2f4f7;
   box-shadow: inset 0 1px 2px rgba(16, 24, 40, .04);
   align-items: center;
@@ -67,7 +74,7 @@ p { margin: 4px 0 0; }
   min-width: 118px;
   padding: 5px 18px;
   border-color: transparent;
-  border-radius: calc(7px * var(--corner-smooth));
+  border-radius: var(--radius-control);
   background: transparent;
   color: #475467;
   font-weight: 600;
@@ -131,7 +138,7 @@ p { margin: 4px 0 0; }
   min-height: 38px;
   padding: 8px 17px;
   border-color: #cfd7e4;
-  border-radius: calc(9px * var(--corner-smooth));
+  border-radius: var(--radius-control);
   background: #fff;
   color: var(--brand);
   font-weight: 600;
@@ -169,7 +176,7 @@ button {
   border: 1px solid var(--line);
   background: #fff;
   color: var(--text);
-  border-radius: calc(6px * var(--corner-smooth));
+  border-radius: var(--radius-control);
   padding: 8px 12px;
   cursor: pointer;
   font: inherit;
@@ -302,7 +309,7 @@ label { display: grid; gap: 6px; margin-bottom: 12px; }
 input, textarea {
   width: 100%;
   border: 1px solid var(--line);
-  border-radius: calc(6px * var(--corner-smooth));
+  border-radius: var(--radius-control);
   padding: 8px 10px;
   font: inherit;
   background: #fff;
@@ -335,7 +342,7 @@ fieldset input { width: auto; }
   box-sizing: border-box;
   padding: 6px;
   border: 1px solid var(--line);
-  border-radius: calc(8px * var(--corner-smooth));
+  border-radius: var(--radius-panel);
   background: #fff;
   align-self: flex-start;
 }
@@ -344,10 +351,10 @@ fieldset input { width: auto; }
   place-items: center;
   gap: 1px;
   box-sizing: border-box;
-  width: 50px;
-  height: 46px;
-  padding: 4px 2px 3px;
-  border-radius: calc(9px * var(--corner-smooth));
+  width: 48px;
+  height: 48px;
+  padding: 4px 2px;
+  border-radius: var(--radius-control);
 }
 .bg-mode-toolbar b {
   font-size: 22px;
@@ -368,7 +375,7 @@ fieldset input { width: auto; }
 }
 .bg-workbench {
   display: grid;
-  grid-template-columns: var(--bg-material-column-width, 260px) minmax(0, 1fr) 240px auto;
+  grid-template-columns: var(--bg-material-column-width, 260px) minmax(0, 1fr) var(--workspace-inspector-width) var(--workspace-toolbar-width);
   align-items: start;
   gap: var(--page-gap);
   height: calc(100vh - 97px);
@@ -392,7 +399,7 @@ fieldset input { width: auto; }
   overscroll-behavior: contain;
   padding: 14px;
   border: 1px solid var(--line);
-  border-radius: calc(8px * var(--corner-smooth));
+  border-radius: var(--radius-panel);
   background: #fff;
 }
 .bg-material-list {
@@ -413,7 +420,7 @@ fieldset input { width: auto; }
   min-height: 46px;
   margin-bottom: 12px;
   border-color: #cfd7e4;
-  border-radius: calc(9px * var(--corner-smooth));
+  border-radius: var(--radius-control);
   background: #fff;
   color: var(--brand);
   font-weight: 600;
@@ -443,7 +450,7 @@ fieldset input { width: auto; }
   overflow: hidden;
   text-align: left;
   border: 1px solid var(--line);
-  border-radius: calc(10px * var(--corner-smooth));
+  border-radius: var(--radius-card);
   background: #fff;
 }
 .bg-material-card { cursor: pointer; }
@@ -461,7 +468,7 @@ fieldset input { width: auto; }
   padding: 0 14px;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: calc(10px * var(--corner-smooth));
+  border-radius: var(--radius-card);
   background: #fff;
 }
 .bg-annotation-card .tool-symbol {
@@ -490,13 +497,28 @@ fieldset input { width: auto; }
   cursor: grabbing;
   box-shadow: 0 16px 36px rgba(16, 24, 40, .24);
 }
+.bg-material-drag-count {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  z-index: 4;
+  min-width: 22px;
+  padding: 0 6px;
+  border-radius: 999px; corner-shape: round;
+  background: var(--brand);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 22px;
+  text-align: center;
+}
 .bg-material-drop-slot {
   box-sizing: border-box;
   width: 100%;
   height: 57px;
   min-height: 57px;
   border: 2px dashed var(--brand);
-  border-radius: calc(10px * var(--corner-smooth));
+  border-radius: var(--radius-card);
   background: rgba(22, 119, 255, .07);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .75);
 }
@@ -630,7 +652,7 @@ body.is-dragging-bg-material * {
   margin: 0;
   padding: 9px 11px 10px;
   border: 1px solid var(--line);
-  border-radius: calc(10px * var(--corner-smooth));
+  border-radius: var(--radius-panel);
   background: #fff;
 }
 .bg-canvas-zoom-panel input[type="range"] {
@@ -662,7 +684,7 @@ body.is-dragging-bg-material * {
   margin: 0 0 10px;
   padding: 3px;
   border: 1px solid #e6e9ef;
-  border-radius: calc(10px * var(--corner-smooth));
+  border-radius: var(--radius-panel);
   background: #f2f4f7;
   box-shadow: inset 0 1px 2px rgba(16, 24, 40, .04);
 }
@@ -705,7 +727,7 @@ body.is-dragging-bg-material * {
   min-height: 32px;
   padding: 4px 9px;
   border: 1px solid transparent;
-  border-radius: calc(7px * var(--corner-smooth));
+  border-radius: var(--radius-control);
   color: #667085;
   background: transparent;
   font-size: 12px;
@@ -800,7 +822,7 @@ body.canvas-tab-dragging .bg-canvas-tab:not(.bg-canvas-tab-ghost):hover::after {
   margin-left: 1px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: calc(7px * var(--corner-smooth));
+  border-radius: var(--radius-control);
   color: #475467;
   background: transparent;
   font-size: 18px;
@@ -844,7 +866,7 @@ body.canvas-tab-dragging .bg-canvas-tab:not(.bg-canvas-tab-ghost):hover::after {
   width: 240px;
   padding: 6px 9px;
   border: 1px solid var(--line);
-  border-radius: calc(10px * var(--corner-smooth));
+  border-radius: var(--radius-panel);
   background: #fff;
 }
 .bg-effect-toolbar[hidden] { display: none; }
@@ -983,7 +1005,7 @@ body.canvas-tab-dragging .bg-canvas-tab:not(.bg-canvas-tab-ghost):hover::after {
 .bg-corner-grid button {
   min-height: 32px;
   padding: 5px 8px;
-  border-radius: calc(8px * var(--corner-smooth));
+  border-radius: var(--radius-control);
   font-size: 12px;
   font-weight: 600;
 }
@@ -1021,7 +1043,7 @@ body.canvas-tab-dragging .bg-canvas-tab:not(.bg-canvas-tab-ghost):hover::after {
   max-height: none;
   padding: 72px;
   border: 1px dashed #c7ced9;
-  border-radius: calc(12px * var(--corner-smooth));
+  border-radius: var(--radius-panel);
   background:
     linear-gradient(45deg, #f7f8fa 25%, transparent 25%),
     linear-gradient(-45deg, #f7f8fa 25%, transparent 25%),
@@ -1077,7 +1099,7 @@ body.canvas-tab-dragging .bg-canvas-tab:not(.bg-canvas-tab-ghost):hover::after {
   min-width: 132px;
   padding: 6px;
   border: 1px solid #d0d5dd;
-  border-radius: calc(8px * var(--corner-smooth));
+  border-radius: var(--radius-card);
   background: #fff;
   box-shadow: 0 12px 32px rgba(16, 24, 40, .22);
 }
@@ -1137,7 +1159,7 @@ body.canvas-tab-dragging .bg-canvas-tab:not(.bg-canvas-tab-ghost):hover::after {
   width: 240px;
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: calc(10px * var(--corner-smooth));
+  border-radius: var(--radius-panel);
   color: var(--text);
   background: #fff;
   max-height: 100%;
@@ -1149,7 +1171,7 @@ body.canvas-tab-dragging .bg-canvas-tab:not(.bg-canvas-tab-ghost):hover::after {
   gap: 0;
   padding: 6px 9px;
   border: 1px solid var(--line);
-  border-radius: calc(10px * var(--corner-smooth));
+  border-radius: var(--radius-panel);
   background: #fff;
 }
 .bg-annotation-inspector[hidden] { display: none; }
@@ -1238,7 +1260,7 @@ body.canvas-tab-dragging .bg-canvas-tab:not(.bg-canvas-tab-ghost):hover::after {
   padding: 0;
   overflow: visible;
   border: 0;
-  border-radius: calc(6px * var(--corner-smooth));
+  border-radius: var(--radius-control);
   color: #344054;
   background: transparent;
   cursor: pointer;
@@ -1252,7 +1274,7 @@ body.canvas-tab-dragging .bg-canvas-tab:not(.bg-canvas-tab-ghost):hover::after {
   height: 100%;
   padding: 0;
   border: 0;
-  border-radius: calc(6px * var(--corner-smooth));
+  border-radius: var(--radius-control);
   color: inherit;
   background: transparent;
 }
@@ -1264,7 +1286,7 @@ body.canvas-tab-dragging .bg-canvas-tab:not(.bg-canvas-tab-ghost):hover::after {
   height: 100%;
   box-sizing: border-box;
   border: 0;
-  border-radius: calc(6px * var(--corner-smooth));
+  border-radius: var(--radius-control);
   background: var(--swatch);
   overflow: hidden;
 }
@@ -1352,7 +1374,7 @@ body.canvas-tab-dragging .bg-canvas-tab:not(.bg-canvas-tab-ghost):hover::after {
   min-width: 0;
   padding: 0;
   border: 0;
-  border-radius: calc(6px * var(--corner-smooth));
+  border-radius: var(--radius-control);
   color: #344054;
   background: transparent;
 }
@@ -1362,7 +1384,7 @@ body.canvas-tab-dragging .bg-canvas-tab:not(.bg-canvas-tab-ghost):hover::after {
   height: 100%;
   aspect-ratio: 1;
   overflow: hidden;
-  border-radius: calc(6px * var(--corner-smooth));
+  border-radius: var(--radius-control);
   background: #eef2f6;
 }
 .bg-background-tile-preview img { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -1433,7 +1455,7 @@ body.canvas-tab-dragging .bg-canvas-tab:not(.bg-canvas-tab-ghost):hover::after {
 .bg-aspect-add-tile {
   border: 1px solid #cfd7e4;
   border-style: solid;
-  border-radius: calc(9px * var(--corner-smooth));
+  border-radius: var(--radius-control);
   background: #fff;
   color: var(--brand);
   box-shadow: 0 2px 7px rgba(16, 24, 40, .06);
@@ -1469,7 +1491,7 @@ body.canvas-tab-dragging .bg-canvas-tab:not(.bg-canvas-tab-ghost):hover::after {
   min-width: 0;
   min-height: 44px;
   padding: 6px 4px;
-  border-radius: calc(8px * var(--corner-smooth));
+  border-radius: var(--radius-control);
   font-size: 11px;
   font-weight: 600;
 }
@@ -1625,7 +1647,7 @@ body.canvas-tab-dragging .bg-canvas-tab:not(.bg-canvas-tab-ghost):hover::after {
   color: var(--brand);
   border-color: var(--brand);
   border-style: solid;
-  border-radius: calc(8px * var(--corner-smooth));
+  border-radius: var(--radius-control);
   background: rgba(255, 255, 255, .94);
   box-shadow: 0 8px 24px rgba(16, 24, 40, .14);
 }
@@ -1774,7 +1796,7 @@ body.canvas-tab-dragging .bg-canvas-tab:not(.bg-canvas-tab-ghost):hover::after {
   overflow: auto;
   padding: 72px;
   border: 1px dashed #c7ced9;
-  border-radius: calc(12px * var(--corner-smooth));
+  border-radius: var(--radius-panel);
   background:
     linear-gradient(45deg, #f7f8fa 25%, transparent 25%),
     linear-gradient(-45deg, #f7f8fa 25%, transparent 25%),
@@ -1822,7 +1844,7 @@ body.canvas-tab-dragging .bg-canvas-tab:not(.bg-canvas-tab-ghost):hover::after {
 .image-editor-box {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 240px auto;
+  grid-template-columns: minmax(0, 1fr) var(--workspace-inspector-width) var(--workspace-toolbar-width);
   grid-template-rows: auto minmax(0, 1fr) auto;
   gap: 0 var(--page-gap);
   /* 定高（而不是 min-height）：画布区行才能像「美化 / 标注」那样按剩余空间收口，
@@ -1857,7 +1879,7 @@ body.canvas-tab-dragging .bg-canvas-tab:not(.bg-canvas-tab-ghost):hover::after {
   gap: 6px;
   padding: 6px;
   border: 1px solid var(--line);
-  border-radius: calc(8px * var(--corner-smooth));
+  border-radius: var(--radius-panel);
   background: #fff;
 }
 .image-editor-actions button,
@@ -1866,10 +1888,10 @@ body.canvas-tab-dragging .bg-canvas-tab:not(.bg-canvas-tab-ghost):hover::after {
   place-items: center;
   gap: 1px;
   box-sizing: border-box;
-  width: 50px;
-  height: 46px;
-  padding: 4px 2px 3px;
-  border-radius: calc(9px * var(--corner-smooth));
+  width: 48px;
+  height: 48px;
+  padding: 4px 2px;
+  border-radius: var(--radius-control);
 }
 .image-editor-actions b {
   font-size: 22px;
@@ -1894,7 +1916,7 @@ body.canvas-tab-dragging .bg-canvas-tab:not(.bg-canvas-tab-ghost):hover::after {
   max-height: 100%;
   padding: 6px 9px;
   border: 1px solid var(--line);
-  border-radius: calc(10px * var(--corner-smooth));
+  border-radius: var(--radius-panel);
   background: #fff;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -2088,7 +2110,7 @@ body.canvas-tab-dragging .bg-canvas-tab:not(.bg-canvas-tab-ghost):hover::after {
   margin: 0;
   padding: 6px 10px;
   border: 1px solid var(--line);
-  border-radius: calc(8px * var(--corner-smooth));
+  border-radius: var(--radius-control);
   color: var(--text);
   background: #fff;
   font-size: 12px;
@@ -2125,7 +2147,7 @@ body.canvas-tab-dragging .bg-canvas-tab:not(.bg-canvas-tab-ghost):hover::after {
   overflow: auto;
   padding: 72px;
   border: 1px dashed #c7ced9;
-  border-radius: calc(12px * var(--corner-smooth));
+  border-radius: var(--radius-panel);
   background:
     linear-gradient(45deg, #f7f8fa 25%, transparent 25%),
     linear-gradient(-45deg, #f7f8fa 25%, transparent 25%),
@@ -2209,7 +2231,7 @@ body.canvas-tab-dragging .bg-canvas-tab:not(.bg-canvas-tab-ghost):hover::after {
   gap: 8px;
   padding: 8px;
   border: 1px solid var(--line);
-  border-radius: calc(12px * var(--corner-smooth));
+  border-radius: var(--radius-panel);
   background: #fff;
   box-shadow: 0 12px 28px rgba(16, 24, 40, .16);
 }
@@ -3655,7 +3677,7 @@ button.danger:disabled {
 }
 
 @media (max-width: 1300px) {
-  .bg-workbench { grid-template-columns: var(--bg-material-column-width, 210px) minmax(0, 1fr) 240px auto; }
+  .bg-workbench { grid-template-columns: var(--bg-material-column-width, 210px) minmax(0, 1fr) var(--workspace-inspector-width) var(--workspace-toolbar-width); }
   .bg-effect-toolbar { width: 240px; }
 }
 
@@ -3741,10 +3763,10 @@ button.danger:disabled {
 }
 
 /* —— 拼贴墙 ——
-   复用高级编辑的画布区（棋盘格底）和右侧参数面板外观，这里只定两栏布局和素材缩略图。 */
+   复用高级编辑的画布区（棋盘格底）和右侧参数面板外观，左侧素材库与「美化 / 标注」共用（library.js），这里只定三栏布局。 */
 .collage-box {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--workspace-sidebar-width);
+  grid-template-columns: var(--bg-material-column-width, 260px) minmax(0, 1fr) var(--workspace-sidebar-width);
   grid-template-rows: auto minmax(0, 1fr) auto;
   gap: 0 var(--page-gap);
   /* 与高级编辑相同：标签栏、画布、状态栏三行，画布高度因此与它相等。 */
@@ -3752,16 +3774,23 @@ button.danger:disabled {
 }
 .collage-box,
 .framed-workbench {
-  /* 高级编辑的扩展区（240px）＋间距＋右侧工具栏（56px）。 */
-  --workspace-sidebar-width: calc(240px + var(--page-gap) + 56px);
+  /* 没有工具栏的模块，参数面板占满「参数面板＋间距＋工具栏」的宽度。 */
+  --workspace-sidebar-width: calc(var(--workspace-inspector-width) + var(--page-gap) + var(--workspace-toolbar-width));
 }
-/* 标签栏横跨两栏，下方的画布和参数面板保持等高。 */
+/* 标签栏只和画布同宽；右侧参数面板从标签栏顶端起，与「高级编辑」一致。 */
 .workspace-tab-bar {
-  grid-column: 1 / -1;
+  grid-column: 1;
   grid-row: 1;
 }
-.collage-box > .collage-stage {
+.collage-box > .bg-material-pane {
   grid-column: 1;
+  grid-row: 1 / 3;
+}
+.collage-box > .workspace-tab-bar {
+  grid-column: 2;
+}
+.collage-box > .collage-stage {
+  grid-column: 2;
   grid-row: 2;
   padding: 40px;
 }
@@ -3778,12 +3807,13 @@ button.danger:disabled {
   cursor: grabbing;
 }
 .collage-box > .collage-inspector {
-  grid-column: 2;
-  grid-row: 2;
+  grid-column: 3;
+  grid-row: 1 / 3;
   align-self: stretch;
   width: auto;
 }
 .collage-box > .annotation-status {
+  grid-column: 2;
   grid-row: 3;
 }
 .collage-section {
@@ -3794,68 +3824,8 @@ button.danger:disabled {
   margin: 4px 3px 2px;
   font-size: 13px;
 }
-.collage-section-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-}
-.collage-section-head .muted {
-  font-size: 12px;
-}
 .collage-section select {
   width: 100%;
-}
-.collage-thumbs {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-  padding: 6px 3px;
-}
-.collage-thumbs:empty {
-  display: none;
-}
-.collage-thumb {
-  position: relative;
-  aspect-ratio: 1;
-  border: 1px solid var(--line);
-  border-radius: calc(6px * var(--corner-smooth));
-  overflow: hidden;
-  background: #f7f8fa;
-}
-.collage-thumb img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: top;
-}
-.collage-thumb-remove {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 50%; corner-shape: round;
-  background: rgba(16, 24, 40, .6);
-  color: #fff;
-  font-size: 13px;
-  line-height: 1;
-  opacity: 0;
-}
-.collage-thumb:hover .collage-thumb-remove,
-.collage-thumb-remove:focus-visible {
-  opacity: 1;
-}
-.collage-actions {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 6px;
-  padding: 4px 3px 6px;
 }
 @media (max-width: 900px) {
   .collage-box { display: flex; flex-direction: column; height: auto; gap: 10px; }
@@ -3870,10 +3840,10 @@ button.danger:disabled {
   grid-template-columns: minmax(0, 1fr) var(--workspace-sidebar-width);
   grid-template-rows: auto minmax(0, 1fr) auto;
   gap: 0 var(--page-gap);
-  /* 与拼贴墙相同：画布和右侧面板都与高级编辑的画布等高。 */
+  /* 与拼贴墙相同：画布与高级编辑的画布等高。 */
   height: calc(100vh - 97px);
 }
-/* 画布和状态栏直接参与外层网格，右侧面板才能只与画布等高。 */
+/* 画布和状态栏直接参与外层网格，右侧面板才能与标签栏顶端、画布底端对齐。 */
 .framed-stage {
   display: contents;
 }
@@ -3898,13 +3868,13 @@ button.danger:disabled {
 }
 .framed-inspector {
   grid-column: 2;
-  grid-row: 2;
+  grid-row: 1 / 3;
   box-sizing: border-box;
   width: auto;
   min-height: 0;
   overflow: auto;
   border: 1px solid var(--line);
-  border-radius: calc(12px * var(--corner-smooth));
+  border-radius: var(--radius-panel);
   padding: 12px 14px;
   background: #fff;
 }
@@ -3924,7 +3894,7 @@ button.danger:disabled {
   width: 100%;
   padding: 7px;
   border: 1px solid var(--line);
-  border-radius: calc(6px * var(--corner-smooth));
+  border-radius: var(--radius-control);
   background: #fff;
 }
 .framed-file-input[hidden],
@@ -3957,7 +3927,7 @@ button.danger:disabled {
   display: grid;
   place-items: center;
   border: 2px dashed var(--brand);
-  border-radius: calc(10px * var(--corner-smooth));
+  border-radius: var(--radius-card);
   background: rgba(239, 246, 255, .94);
   color: var(--brand-dark);
   font-size: 17px;
@@ -3992,7 +3962,7 @@ button.danger:disabled {
   min-height: 38px;
   padding: 6px 12px;
   border-color: #c9cfda;
-  border-radius: calc(8px * var(--corner-smooth));
+  border-radius: var(--radius-control);
   background: #fff;
   color: var(--text);
   font-size: 13px;
@@ -4029,7 +3999,7 @@ button.danger:disabled {
   overscroll-behavior: contain;
   padding: 5px;
   border: 1px solid var(--line);
-  border-radius: calc(10px * var(--corner-smooth));
+  border-radius: var(--radius-card);
   background: #fff;
   box-shadow: 0 10px 28px rgba(15, 23, 42, .14);
 }
@@ -4063,7 +4033,7 @@ button.danger:disabled {
   height: 42px;
   padding: 0 12px 0 4px;
   border: 1px solid #c9cfda;
-  border-radius: calc(8px * var(--corner-smooth));
+  border-radius: var(--radius-control);
   background: #fff;
   color: var(--text);
   font-size: 13px;

@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#ffffff">
   <title>小编盒子</title>
   <link rel="icon" type="image/png" href="./assets/xiaobian-box-dragon-logo.png">
-  <link rel="stylesheet" href="./styles.css?v=20261225-corners1">
+  <link rel="stylesheet" href="./styles.css?v=20261225-library1">
 </head>
 <body>
   <nav class="tabs" aria-label="工具导航">
@@ -750,6 +750,10 @@
     <section id="collage" class="panel">
       <div class="collage-box">
         <input id="collageFile" type="file" accept="image/*" multiple hidden>
+        <aside class="bg-material-pane" aria-label="拼贴墙素材库">
+          <button id="collageImport" class="bg-material-library-import" type="button" title="导入图片 (Ctrl/⌘ V)"><span class="tool-symbol tool-symbol-import"></span><span>导入图片</span></button>
+          <div id="collageMaterialList" class="bg-material-list"></div>
+        </aside>
         <div id="collageTabBar" class="bg-canvas-tab-bar workspace-tab-bar">
           <div id="collageTabs" class="bg-canvas-tabs" role="tablist" aria-label="拼贴墙画布标签页"></div>
           <button id="collageAddTabButton" class="bg-canvas-tab-add" type="button" aria-label="新建空白画布" title="新建空白画布"><span class="bg-canvas-tab-add-symbol" aria-hidden="true">＋</span></button>
@@ -761,17 +765,6 @@
           </div>
         </div>
         <aside class="image-editor-inspector collage-inspector" aria-label="拼贴墙参数">
-          <section class="collage-section">
-            <div class="collage-section-head">
-              <h3>素材</h3>
-              <span id="collageCount" class="muted">0 张</span>
-            </div>
-            <div id="collageThumbs" class="collage-thumbs"></div>
-            <div class="collage-actions">
-              <button id="collageImport" type="button">＋ 添加截图</button>
-              <button id="collageClear" type="button" disabled>清空</button>
-            </div>
-          </section>
           <section class="collage-section">
             <h3>排版</h3>
             <label class="bg-effect-control">
@@ -991,14 +984,21 @@
 
   <div class="tool-version"><img src="./assets/xiaobian-box-dragon-logo.png" alt="" aria-hidden="true">小编盒子</div>
 
+  <div id="collageContextMenu" class="blue-bg-context-menu" role="menu" hidden>
+    <button id="collageMoveUp" type="button" role="menuitem">上移一位</button>
+    <button id="collageMoveDown" type="button" role="menuitem">下移一位</button>
+    <button id="collageDelete" class="context-danger" type="button" role="menuitem">删除</button>
+  </div>
+
   <div id="canvasTabContextMenu" class="blue-bg-context-menu" role="menu" hidden>
     <button id="canvasTabClose" type="button" role="menuitem">关闭标签页</button>
   </div>
 
-  <script src="./app.js?v=20261225-corners1"></script>
+  <script src="./library.js?v=20261225-library1"></script>
+  <script src="./app.js?v=20261225-library1"></script>
   <script src="./controls.js?v=20261223-controls1"></script>
   <script src="./workspace.js?v=20261223-workspace1"></script>
-  <script src="./collage.js?v=20261225-corners1"></script>
+  <script src="./collage.js?v=20261225-library1"></script>
   <script src="./framed.js?v=20261225-corners1"></script>
 </body>
 </html>

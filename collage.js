@@ -1,16 +1,18 @@
 // 拼贴墙：把多张截图排成倾斜、错落的卡片墙，四边用 S 形曲线淡出，导出透明 PNG。
 // 依赖 app.js 里的 $、$$、loadImage、downloadBlob、addEasedAlphaStops、IMAGE_EXPORT_WIDTH，
-// 以及 workspace.js 的画布标签、缩放和设置记忆。
+// workspace.js 的画布标签、缩放和设置记忆，以及 library.js 的素材库。
 // 所有长度都按「导出宽 2000 px」设计，预览时按比例缩小，保证预览和导出排版一致。
 
 // 每个画布一份内容，collageState 始终指向当前画布的那一份。
 function createCollageContent() {
-  return { items: [], panX: 0, panY: 0 };
+  return { items: [], selected: new Set(), panX: 0, panY: 0 };
 }
 let collageState = createCollageContent();
 let collageNextId = 1;
 let collageFrame = 0;
 let collageDrag = null;
+let collageLibrary = null;
+let collageMenuKey = "";
 
 const COLLAGE_PREVIEW_WIDTH = 1200;
 const COLLAGE_SETTING_IDS = [
@@ -204,7 +206,6 @@ function scheduleCollageRender() {
     const hasItems = collageState.items.length > 0;
     $("#collageStage").classList.toggle("has-image", hasItems);
     $("#collageExport").disabled = !hasItems;
-    $("#collageClear").disabled = !hasItems;
     renderCollageTo(canvas, collagePreviewWidth());
     collageWorkspace.layout();
     if (hasItems) {
@@ -216,27 +217,56 @@ function scheduleCollageRender() {
   });
 }
 
-function renderCollageThumbs() {
-  const list = $("#collageThumbs");
-  list.textContent = "";
-  collageState.items.forEach(item => {
-    const thumb = document.createElement("div");
-    thumb.className = "collage-thumb";
-    thumb.title = item.name;
-    const img = document.createElement("img");
-    img.src = item.url;
-    img.alt = item.name;
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.className = "collage-thumb-remove";
-    remove.textContent = "×";
-    remove.title = "移除这张";
-    remove.setAttribute("aria-label", `移除 ${item.name}`);
-    remove.onclick = () => removeCollageItem(item.id);
-    thumb.append(img, remove);
-    list.appendChild(thumb);
-  });
-  $("#collageCount").textContent = `${collageState.items.length} 张`;
+// 素材的 key 是素材 id；卡片从上到下就是卡片墙的排列顺序。
+function collageLibraryRows() {
+  return collageState.items.map(item => ({
+    key: String(item.id),
+    label: item.name,
+    previewUrl: item.url,
+    unused: false,
+    selected: collageState.selected.has(String(item.id)),
+  }));
+}
+
+function selectCollageItems(keys) {
+  collageState.selected = new Set(keys);
+  collageLibrary.render();
+  if (keys.length > 1) collageStatus(`已选择 ${keys.length} 张，可一起拖动排序，或按 Delete 删除`);
+}
+
+function reorderCollageItems(keys, moved) {
+  const byKey = new Map(collageState.items.map(item => [String(item.id), item]));
+  collageState.items = keys.map(key => byKey.get(key));
+  collageState.selected = new Set(moved);
+  collageWorkspace.renderTabs();
+  collageLibrary.render();
+  scheduleCollageRender();
+}
+
+function hideCollageMenu() {
+  $("#collageContextMenu").hidden = true;
+}
+
+function showCollageMenu(key, event) {
+  if (!collageState.selected.has(key)) selectCollageItems([key]);
+  collageMenuKey = key;
+  const batch = collageState.selected.size > 1;
+  const position = collageState.items.findIndex(item => String(item.id) === key);
+  $("#collageMoveUp").disabled = batch || position <= 0;
+  $("#collageMoveDown").disabled = batch || position === collageState.items.length - 1;
+  const menu = $("#collageContextMenu");
+  menu.style.left = `${Math.min(event.clientX, window.innerWidth - 160)}px`;
+  menu.style.top = `${Math.min(event.clientY, window.innerHeight - 140)}px`;
+  menu.hidden = false;
+}
+
+function moveCollageItem(offset) {
+  hideCollageMenu();
+  const keys = collageState.items.map(item => String(item.id));
+  const position = keys.indexOf(collageMenuKey);
+  if (position < 0 || !keys[position + offset]) return;
+  [keys[position], keys[position + offset]] = [keys[position + offset], keys[position]];
+  reorderCollageItems(keys, [collageMenuKey]);
 }
 
 async function addCollageFiles(files) {
@@ -257,34 +287,31 @@ async function addCollageFiles(files) {
   }
   collageWorkspace.renderTabs();
   if (target !== collageState) return;
-  renderCollageThumbs();
+  collageLibrary.render();
   scheduleCollageRender();
 }
 
-function removeCollageItem(id) {
-  const index = collageState.items.findIndex(item => item.id === id);
-  if (index < 0) return;
-  URL.revokeObjectURL(collageState.items[index].url);
-  collageState.items.splice(index, 1);
-  if (!collageState.items.length) collageWorkspace.resetZoom();
+function removeCollageItems(keys) {
+  hideCollageMenu();
+  const removed = new Set(keys);
+  collageState.items = collageState.items.filter(item => {
+    if (!removed.has(String(item.id))) return true;
+    URL.revokeObjectURL(item.url);
+    return false;
+  });
+  collageState.selected = new Set();
+  if (!collageState.items.length) {
+    collageState.panX = 0;
+    collageState.panY = 0;
+    collageWorkspace.resetZoom();
+  }
   collageWorkspace.renderTabs();
-  renderCollageThumbs();
+  collageLibrary.render();
   scheduleCollageRender();
 }
 
 function disposeCollageContent(content) {
   content.items.forEach(item => URL.revokeObjectURL(item.url));
-}
-
-function clearCollage() {
-  disposeCollageContent(collageState);
-  collageState.items = [];
-  collageState.panX = 0;
-  collageState.panY = 0;
-  collageWorkspace.resetZoom();
-  collageWorkspace.renderTabs();
-  renderCollageThumbs();
-  scheduleCollageRender();
 }
 
 function exportCollage() {
@@ -306,13 +333,31 @@ function collageIsActive() {
 }
 
 function bindCollage() {
+  collageLibrary = createMaterialLibrary({
+    list: $("#collageMaterialList"),
+    rows: collageLibraryRows,
+    select: selectCollageItems,
+    remove: removeCollageItems,
+    reorder: reorderCollageItems,
+    menu: showCollageMenu,
+    isAvailable: collageIsActive,
+    ownsSelectAll: true,
+  });
   $("#collageImport").onclick = () => $("#collageFile").click();
   $("#collageEmptyImport").onclick = () => $("#collageFile").click();
   $("#collageFile").onchange = event => {
     addCollageFiles(event.target.files);
     event.target.value = "";
   };
-  $("#collageClear").onclick = clearCollage;
+  $("#collageMoveUp").onclick = () => moveCollageItem(-1);
+  $("#collageMoveDown").onclick = () => moveCollageItem(1);
+  $("#collageDelete").onclick = () => removeCollageItems([...collageState.selected]);
+  document.addEventListener("pointerdown", event => {
+    if (!event.target.closest("#collageContextMenu")) hideCollageMenu();
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape") hideCollageMenu();
+  });
   $("#collageExport").onclick = exportCollage;
   COLLAGE_SETTING_IDS.forEach(id => {
     $(`#${id}`).addEventListener("input", () => {
@@ -362,7 +407,7 @@ const collageWorkspace = createCanvasWorkspace({
   show: content => {
     collageState = content;
     syncCollageControls();
-    renderCollageThumbs();
+    collageLibrary.render();
     scheduleCollageRender();
   },
   dispose: disposeCollageContent,
