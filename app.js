@@ -40,13 +40,25 @@ const ANNOTATION_MAGNIFIER_COLOR = "#ff594b";
 const ANNOTATION_MAGNIFIER_LINE_WIDTH = 5;
 const IMAGE_EXPORT_WIDTH = 2000;
 const SYSTEM_CORNER_RADIUS = 32;
-const CONTINUOUS_CORNER_EXPONENT = 4;
+// 苹果连续曲线圆角（iOS 图标、窗口同款）：每个角由三段贝塞尔曲线组成。
+// 数值是半径为 1 时，各点沿两条直边方向到直角顶点的距离，另一半沿 45° 对称。
 const CONTINUOUS_CORNER_EXTENT = 1.52866483;
+const CONTINUOUS_CORNER_CURVES = [
+  [[1.08849299, 0], [0.86840701, 0], [0.63149399, 0.07491176]],
+  [[0.37282401, 0.16905956], [0.16905956, 0.37282401], [0.07491176, 0.63149399]],
+  [[0, 0.86840701], [0, 1.08849299], [0, CONTINUOUS_CORNER_EXTENT]],
+];
+// 曲线中点（45° 方向）沿任一直边方向到直角顶点的距离。
+const CONTINUOUS_CORNER_APEX = 0.2915;
 const BLUE_BG_ASSET_URL = "./assets/lizhi-blue-wallpaper.png";
 const BLUE_BG_HANDLE_SIZE = 28;
 const LIZHI_DEFAULT_COLOR = "#8CC6FF";
 const BG_DEFAULT_COLOR = "#3FB9FF";
 const BG_CUSTOM_COLOR_KEY = "litu.backgroundCustomColor.v1";
+// 前景图描边：粗细按 2000px 宽的画布像素计算，画在图片外侧。
+const BG_STROKE_DEFAULTS = { strokeWidth: 8, strokeColor: "#ffffff", strokeOpacity: 100 };
+const BG_STROKE_CUSTOM_COLOR_KEY = "xiaobian-box-bg-stroke-custom-color";
+const BG_STROKE_CUSTOM_COLOR_FALLBACK = "#8b5cf6";
 const BG_ANNOTATION_CUSTOM_COLORS = {
   mask: { key: "litu.annotationCustomColor.mask.v1", fallback: "#98b2c0", input: "#bgAnnotationMaskColor" },
   number: { key: "litu.annotationCustomColor.number.v1", fallback: "#ff5a52", input: "#bgAnnotationNumberColor" },
@@ -139,6 +151,7 @@ let bgMaterialListSignature = "";
 let bgRenderedBaseKey = "";
 const bgRenderControllers = new WeakMap();
 const blueBgLayerSurfaceCache = new WeakMap();
+const bgImageOutlineCache = new WeakMap();
 
 // —— 画布标签页：每个标签一份独立的画布、标注状态和素材库 ——
 // 当前标签的素材放在全局 bgMaterials 里，切走时存回 tab.materials。
@@ -894,6 +907,8 @@ function createAnnotationState(host = "annotation") {
   maskColor: "#98b2c0",
   maskRound: false,
   maskRoundRadius: 16,
+  blurRound: false,
+  blurRoundRadius: 16,
   penColor: "#ff5a52",
   penWidth: 6,
   magnifierColor: ANNOTATION_MAGNIFIER_COLOR,
@@ -1044,14 +1059,10 @@ function syncImageEditorRoundedAnts(overlay, canvas, bounds, sourceRadius) {
   const radius = Math.max(0, Number(sourceRadius) * displayScale + canvasDisplayUnit(canvas) * displayScale);
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   svg.setAttribute("preserveAspectRatio", "none");
-  [light, dark].forEach(rect => {
-    rect.setAttribute("x", String(inset));
-    rect.setAttribute("y", String(inset));
-    rect.setAttribute("width", String(Math.max(0, width - inset * 2)));
-    rect.setAttribute("height", String(Math.max(0, height - inset * 2)));
-    rect.setAttribute("rx", String(Math.min(radius, width / 2, height / 2)));
-    rect.setAttribute("ry", String(Math.min(radius, width / 2, height / 2)));
-  });
+  const outline = continuousRoundedRectSvgPath(
+    inset, inset, Math.max(0, width - inset * 2), Math.max(0, height - inset * 2), radius
+  );
+  [light, dark].forEach(path => path.setAttribute("d", outline));
 }
 
 function unionBounds(boundsList) {
@@ -2467,37 +2478,91 @@ async function loadBlueBgFile(file) {
   }
 }
 
+// 把连续曲线圆角矩形接到任意路径上：ctx、Path2D 或下面的 SVG 路径收集器都行。
+// radii 传一个数字，或按「左上 右上 右下 左下」传 4 个数字。
+function appendContinuousRoundedRect(path, x, y, width, height, radii) {
+  const limit = Math.max(0, Math.min(width / 2, height / 2));
+  const extents = (Array.isArray(radii) ? radii : [radii, radii, radii, radii])
+    .map(radius => Math.max(0, Math.min((Number(radius) || 0) * CONTINUOUS_CORNER_EXTENT, limit)));
+  const [topLeft, topRight, bottomRight, bottomLeft] = extents;
+  // (cornerX, cornerY) 是直角顶点；a、b 是指向图形内部的两条直边方向，路径从 a 边走到 b 边。
+  const addCorner = (cornerX, cornerY, a, b, extent) => {
+    const unit = extent / CONTINUOUS_CORNER_EXTENT;
+    const point = ([alongA, alongB]) => [
+      cornerX + (a[0] * alongA + b[0] * alongB) * unit,
+      cornerY + (a[1] * alongA + b[1] * alongB) * unit,
+    ];
+    path.lineTo(cornerX + a[0] * extent, cornerY + a[1] * extent);
+    if (extent) CONTINUOUS_CORNER_CURVES.forEach(curve => path.bezierCurveTo(...curve.flatMap(point)));
+  };
+  path.moveTo(x + topLeft, y);
+  addCorner(x + width, y, [-1, 0], [0, 1], topRight);
+  addCorner(x + width, y + height, [0, -1], [-1, 0], bottomRight);
+  addCorner(x, y + height, [1, 0], [0, -1], bottomLeft);
+  addCorner(x, y, [0, 1], [1, 0], topLeft);
+  path.closePath();
+}
+
 // corners 传 { tl, tr, br, bl } 时可按角关圆角：值为 false 的角走直角，
 // 不传则四角都圆（原行为）。
 function continuousRoundedRect(ctx, x, y, width, height, radius, corners = null) {
-  const limit = Math.min(width / 2, height / 2);
-  const full = Math.max(0, Math.min(radius * CONTINUOUS_CORNER_EXTENT, limit));
-  const radiusFor = key => (corners && corners[key] === false ? 0 : full);
-  const topLeft = radiusFor("tl");
-  const topRight = radiusFor("tr");
-  const bottomRight = radiusFor("br");
-  const bottomLeft = radiusFor("bl");
-  const power = 2 / CONTINUOUS_CORNER_EXPONENT;
-  const steps = 24;
-  const addCorner = (centerX, centerY, xSign, ySign, start, end, r) => {
-    for (let index = 0; index <= steps; index++) {
-      const angle = start + (end - start) * index / steps;
-      const offsetX = r * Math.pow(Math.abs(Math.cos(angle)), power);
-      const offsetY = r * Math.pow(Math.abs(Math.sin(angle)), power);
-      ctx.lineTo(centerX + xSign * offsetX, centerY + ySign * offsetY);
-    }
-  };
   ctx.beginPath();
-  ctx.moveTo(x + topLeft, y);
-  ctx.lineTo(x + width - topRight, y);
-  addCorner(x + width - topRight, y + topRight, 1, -1, Math.PI / 2, 0, topRight);
-  ctx.lineTo(x + width, y + height - bottomRight);
-  addCorner(x + width - bottomRight, y + height - bottomRight, 1, 1, 0, Math.PI / 2, bottomRight);
-  ctx.lineTo(x + bottomLeft, y + height);
-  addCorner(x + bottomLeft, y + height - bottomLeft, -1, 1, Math.PI / 2, 0, bottomLeft);
-  ctx.lineTo(x, y + topLeft);
-  addCorner(x + topLeft, y + topLeft, -1, -1, 0, Math.PI / 2, topLeft);
-  ctx.closePath();
+  appendContinuousRoundedRect(
+    ctx, x, y, width, height,
+    corners ? BG_CORNER_KEYS.map(key => (corners[key] === false ? 0 : radius)) : radius
+  );
+}
+
+function continuousRoundedRectSvgPath(x, y, width, height, radius) {
+  const commands = [];
+  const add = letter => (...values) => commands.push(letter + values.map(value => value.toFixed(2)).join(" "));
+  appendContinuousRoundedRect(
+    { moveTo: add("M"), lineTo: add("L"), bezierCurveTo: add("C"), closePath: add("Z") },
+    x, y, width, height, radius
+  );
+  return commands.join("");
+}
+
+// 半径为 1 时，从圆角区域的内侧顶点看向曲线，各个角度（0–90°）的距离。
+// 逐像素合成（换屏）没法直接用路径，靠这张表判断像素离圆角边有多远。
+const CONTINUOUS_CORNER_REACH = (() => {
+  const steps = 90;
+  const points = [];
+  let from = [CONTINUOUS_CORNER_EXTENT, 0];
+  CONTINUOUS_CORNER_CURVES.forEach(([c1, c2, to]) => {
+    for (let step = 0; step <= 64; step++) {
+      const t = step / 64;
+      const k = 1 - t;
+      const axis = i => CONTINUOUS_CORNER_EXTENT
+        - (k * k * k * from[i] + 3 * k * k * t * c1[i] + 3 * k * t * t * c2[i] + t * t * t * to[i]);
+      const [x, y] = [axis(0), axis(1)];
+      points.push({ angle: Math.atan2(y, x), reach: Math.hypot(x, y) });
+    }
+    from = to;
+  });
+  points.sort((a, b) => a.angle - b.angle);
+  const table = new Float64Array(steps + 1);
+  let index = 0;
+  for (let step = 0; step <= steps; step++) {
+    const angle = step / steps * Math.PI / 2;
+    while (index < points.length - 2 && points[index + 1].angle < angle) index++;
+    const a = points[index];
+    const b = points[index + 1];
+    const t = b.angle > a.angle ? Math.max(0, Math.min(1, (angle - a.angle) / (b.angle - a.angle))) : 0;
+    table[step] = a.reach + (b.reach - a.reach) * t;
+  }
+  return table;
+})();
+
+// alongX、alongY 是像素到两条直边的距离（以圆角半径为 1）；返回到圆角边的距离，圆角外为负。
+function continuousCornerDistance(alongX, alongY) {
+  const x = CONTINUOUS_CORNER_EXTENT - alongX;
+  const y = CONTINUOUS_CORNER_EXTENT - alongY;
+  const position = Math.max(0, Math.min(1, Math.atan2(y, x) / (Math.PI / 2))) * (CONTINUOUS_CORNER_REACH.length - 1);
+  const index = Math.min(CONTINUOUS_CORNER_REACH.length - 2, Math.floor(position));
+  const reach = CONTINUOUS_CORNER_REACH[index]
+    + (CONTINUOUS_CORNER_REACH[index + 1] - CONTINUOUS_CORNER_REACH[index]) * (position - index);
+  return reach - Math.hypot(x, y);
 }
 
 // 四角圆角开关按「左上 右上 右下 左下」顺序存成 4 位字符串（1 圆角 / 0 直角），
@@ -2571,15 +2636,18 @@ function drawBlueBgLayer(ctx, layer) {
     ? Math.min(Math.max(0, requestedRadius), layer.width / 2, layer.height / 2)
     : 0;
   const corners = bgCornerFlags(layer.corners);
-  if (layer.shadow) {
-    const sigma = blueBgShadowSigma(layer);
+  const strokeWidth = blueBgStrokeOutset(layer);
+  if (layer.shadow || strokeWidth) {
+    const sigma = layer.shadow ? blueBgShadowSigma(layer) : 0;
     const renderScale = canvasContextScale(ctx);
-    const surface = blueBgLayerSurface(layer, shouldClipRound, radius, sigma * 2, renderScale);
+    const surface = blueBgLayerSurface(layer, shouldClipRound, radius, sigma * 2 + strokeWidth, renderScale);
     ctx.save();
-    ctx.shadowColor = "rgba(0, 0, 0, .25)";
-    ctx.shadowBlur = sigma * renderScale;
-    ctx.shadowOffsetX = 0;
-    ctx.shadowOffsetY = 0;
+    if (layer.shadow) {
+      ctx.shadowColor = "rgba(0, 0, 0, .25)";
+      ctx.shadowBlur = sigma * renderScale;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 0;
+    }
     ctx.drawImage(
       surface.canvas,
       layer.x - surface.padding,
@@ -2600,6 +2668,148 @@ function drawBlueBgLayer(ctx, layer) {
   }
 }
 
+function blueBgStrokeStyle(layer) {
+  return {
+    width: layer.strokeWidth ?? BG_STROKE_DEFAULTS.strokeWidth,
+    color: layer.strokeColor ?? BG_STROKE_DEFAULTS.strokeColor,
+    opacity: layer.strokeOpacity ?? BG_STROKE_DEFAULTS.strokeOpacity,
+  };
+}
+
+function blueBgStrokeOutset(layer) {
+  return layer.stroke ? blueBgStrokeStyle(layer).width : 0;
+}
+
+// 判断图片的外轮廓，供描边使用：
+// - 圆角矩形（含普通矩形、自带圆角或投影的窗口截图）：返回 { rect, radius, corners }，
+//   rect 为相对图片的比例，radius 为相对图片宽度的比例；
+// - 抠图等不规则形状：返回 null，描边改为贴着轮廓走。
+function bgImageOutline(image) {
+  if (bgImageOutlineCache.has(image)) return bgImageOutlineCache.get(image);
+  let outline = { rect: { x: 0, y: 0, width: 1, height: 1 }, radius: 0, corners: bgCornerFlags("0000") };
+  try {
+    outline = measureBgImageOutline(image);
+  } catch (error) {
+    // 跨域图片读不到像素，按不透明的矩形图片处理。
+  }
+  bgImageOutlineCache.set(image, outline);
+  return outline;
+}
+
+function measureBgImageOutline(image) {
+  const size = blueBgImageSize(image);
+  const scale = Math.min(1, 1024 / Math.max(size.width, size.height));
+  const sample = document.createElement("canvas");
+  const width = sample.width = Math.max(1, Math.round(size.width * scale));
+  const height = sample.height = Math.max(1, Math.round(size.height * scale));
+  const ctx = sample.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(image, 0, 0, width, height);
+  const pixels = ctx.getImageData(0, 0, width, height).data;
+  const alphaAt = (x, y) => pixels[(y * width + x) * 4 + 3];
+  let left = width, top = height, right = -1, bottom = -1;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (alphaAt(x, y) < 128) continue;
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+    }
+  }
+  if (right < left) return null;
+  const side = Math.min(right - left, bottom - top) + 1;
+  // 从四个角沿 45° 向内找到第一个不透明像素，由此反推圆角半径。
+  const apexes = [[left, top, 1, 1], [right, top, -1, 1], [right, bottom, -1, -1], [left, bottom, 1, -1]]
+    .map(([x, y, stepX, stepY]) => {
+      for (let index = 0; index < side / 2; index += 1) {
+        const alpha = alphaAt(x + stepX * index, y + stepY * index);
+        if (alpha >= 128) return index + 1 - alpha / 255;
+      }
+      return Infinity;
+    });
+  const rounded = apexes.filter(apex => apex >= 1);
+  const radius = rounded.length
+    ? rounded.reduce((sum, apex) => sum + apex, 0) / rounded.length / CONTINUOUS_CORNER_APEX
+    : 0;
+  const extent = Math.ceil(radius * CONTINUOUS_CORNER_EXTENT);
+  // 圆角过大（圆形等）、四角差别明显或直边有缺口，都不算圆角矩形。
+  if (extent > side / 2 || (rounded.length && Math.max(...rounded) - Math.min(...rounded) > 2 + side * 0.01)) return null;
+  for (let x = left + extent; x <= right - extent; x += 1) {
+    if (alphaAt(x, top) < 128 || alphaAt(x, bottom) < 128) return null;
+  }
+  for (let y = top + extent; y <= bottom - extent; y += 1) {
+    if (alphaAt(left, y) < 128 || alphaAt(right, y) < 128) return null;
+  }
+  return {
+    rect: {
+      x: left / width,
+      y: top / height,
+      width: (right - left + 1) / width,
+      height: (bottom - top + 1) / height,
+    },
+    radius: radius / width,
+    corners: bgCornerFlags(apexes.map(apex => (apex >= 1 ? "1" : "0")).join("")),
+  };
+}
+
+// 圆角矩形的描边：内外两圈用同一种连续曲线，外圈半径＝内圈半径＋描边粗细，
+// 转角处的粗细才会和直边一致。直接平移内圈轮廓得到的外角不是连续曲线。
+function bgRoundedStrokeCanvas(source, rect, radius, corners, strokeWidth, color) {
+  const ring = document.createElement("canvas");
+  ring.width = source.width;
+  ring.height = source.height;
+  const ctx = ring.getContext("2d");
+  const maxRadius = Math.min(rect.width, rect.height) / 2 / CONTINUOUS_CORNER_EXTENT;
+  const innerRadius = Math.min(radius, maxRadius);
+  const drawShape = (outset, shapeRadius) => {
+    continuousRoundedRect(
+      ctx, rect.x - outset, rect.y - outset, rect.width + outset * 2, rect.height + outset * 2, shapeRadius, corners
+    );
+    ctx.fill();
+  };
+  ctx.fillStyle = color;
+  drawShape(strokeWidth, innerRadius ? innerRadius + strokeWidth : 0);
+  // 内圈略微伸进图片下方，避免接缝处透出背景。
+  const overlap = 2 + innerRadius * 0.05;
+  ctx.globalCompositeOperation = "destination-out";
+  drawShape(-overlap, Math.max(0, innerRadius - overlap));
+  return ring;
+}
+
+// 沿不透明像素的轮廓向外扩一圈。先滤掉半透明像素，免得截图自带的投影也被描边。
+function bgContourStrokeCanvas(source, strokeWidth, color) {
+  const makeCanvas = () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = source.width;
+    canvas.height = source.height;
+    return canvas;
+  };
+  const shape = makeCanvas();
+  const shapeCtx = shape.getContext("2d", { willReadFrequently: true });
+  shapeCtx.drawImage(source, 0, 0);
+  const data = shapeCtx.getImageData(0, 0, shape.width, shape.height);
+  for (let index = 3; index < data.data.length; index += 4) {
+    data.data[index] = Math.max(0, data.data[index] - 128) * 2;
+  }
+  shapeCtx.putImageData(data, 0, 0);
+  const ring = makeCanvas();
+  const ringCtx = ring.getContext("2d");
+  const steps = Math.max(24, Math.min(96, Math.ceil(strokeWidth * 3)));
+  // 描边很粗时补几圈内环，避免细小图形与外圈之间露出空隙。
+  for (let distance = strokeWidth; distance > 0; distance -= 6) {
+    for (let step = 0; step < steps; step += 1) {
+      const angle = step / steps * Math.PI * 2;
+      ringCtx.drawImage(shape, Math.cos(angle) * distance, Math.sin(angle) * distance);
+    }
+  }
+  ringCtx.globalCompositeOperation = "source-in";
+  ringCtx.fillStyle = color;
+  ringCtx.fillRect(0, 0, ring.width, ring.height);
+  ringCtx.globalCompositeOperation = "destination-out";
+  ringCtx.drawImage(shape, 0, 0);
+  return ring;
+}
+
 function blueBgShadowSigma(layer) {
   return Math.max(2, Math.min(50, Math.round(Math.min(layer.width, layer.height) / 33)));
 }
@@ -2615,7 +2825,10 @@ function blueBgLayerSurface(layer, shouldClipRound, radius, padding, renderScale
   const inset = Math.ceil(padding * renderScale);
   // 四角开关要进缓存键，否则改角以后会拿到旧形状的阴影底图。
   const cornerKey = shouldClipRound ? bgCornersFromFlags(bgCornerFlags(layer.corners)) : "off";
-  const cacheKey = `${width}:${height}:${shouldClipRound ? Math.round(radius * renderScale * 100) : 0}:${inset}:${cornerKey}`;
+  const stroke = blueBgStrokeStyle(layer);
+  const strokeWidth = blueBgStrokeOutset(layer) * renderScale;
+  const strokeKey = strokeWidth ? `${stroke.width}:${stroke.color}:${stroke.opacity}` : "none";
+  const cacheKey = `${width}:${height}:${shouldClipRound ? Math.round(radius * renderScale * 100) : 0}:${inset}:${cornerKey}:${strokeKey}`;
   const cached = blueBgLayerSurfaceCache.get(layer);
   if (cached?.key === cacheKey && cached.image === layer.image) return cached.surface;
   const canvas = document.createElement("canvas");
@@ -2623,10 +2836,40 @@ function blueBgLayerSurface(layer, shouldClipRound, radius, padding, renderScale
   canvas.height = height + inset * 2;
   const surfaceCtx = canvas.getContext("2d");
   if (shouldClipRound) {
+    surfaceCtx.save();
     continuousRoundedRect(surfaceCtx, inset, inset, width, height, radius * renderScale, bgCornerFlags(layer.corners));
     surfaceCtx.clip();
   }
   surfaceCtx.drawImage(layer.image, inset, inset, width, height);
+  if (shouldClipRound) surfaceCtx.restore();
+  if (strokeWidth) {
+    surfaceCtx.save();
+    // 描边垫在图片下面，抗锯齿的边缘不会透出背景。
+    surfaceCtx.globalCompositeOperation = "destination-over";
+    surfaceCtx.globalAlpha = stroke.opacity / 100;
+    const outline = bgImageOutline(layer.image);
+    let ring;
+    if (outline) {
+      const clipFlags = shouldClipRound && radius > 0 ? bgCornerFlags(layer.corners) : bgCornerFlags("0000");
+      ring = bgRoundedStrokeCanvas(
+        canvas,
+        {
+          x: inset + outline.rect.x * width,
+          y: inset + outline.rect.y * height,
+          width: outline.rect.width * width,
+          height: outline.rect.height * height,
+        },
+        Math.max(shouldClipRound ? radius * renderScale : 0, outline.radius * width),
+        Object.fromEntries(BG_CORNER_KEYS.map(key => [key, clipFlags[key] || outline.corners[key]])),
+        strokeWidth,
+        stroke.color
+      );
+    } else {
+      ring = bgContourStrokeCanvas(canvas, strokeWidth, stroke.color);
+    }
+    surfaceCtx.drawImage(ring, 0, 0);
+    surfaceCtx.restore();
+  }
   const surface = {
     canvas,
     padding: inset / renderScale,
@@ -2638,11 +2881,11 @@ function blueBgLayerSurface(layer, shouldClipRound, radius, padding, renderScale
 }
 
 function blueBgLayerVisualGeometry(layer) {
-  const shadowOutset = layer.shadow ? blueBgShadowSigma(layer) * 2 : 0;
-  const left = shadowOutset;
-  const right = shadowOutset;
-  const top = shadowOutset;
-  const bottom = shadowOutset;
+  const outset = (layer.shadow ? blueBgShadowSigma(layer) * 2 : 0) + blueBgStrokeOutset(layer);
+  const left = outset;
+  const right = outset;
+  const top = outset;
+  const bottom = outset;
   return {
     bounds: {
       x: layer.x - left,
@@ -2760,11 +3003,12 @@ function paintBgStackEntries(ctx, entries, refreshBackdrop = null, mirrorCtx = n
 }
 
 function pointInBgLayerImage(layer, point) {
-  return point.x >= layer.x && point.x <= layer.x + layer.width &&
-    point.y >= layer.y && point.y <= layer.y + layer.height;
+  const outset = blueBgStrokeOutset(layer);
+  return point.x >= layer.x - outset && point.x <= layer.x + layer.width + outset &&
+    point.y >= layer.y - outset && point.y <= layer.y + layer.height + outset;
 }
 
-// 指针下最上面的图层。先按图片本体判断，都没点中再放宽到前景图的阴影范围，
+// 指针下最上面的图层。先按图片本体（含描边）判断，都没点中再放宽到前景图的阴影范围，
 // 免得上层图片的阴影挡住旁边看得见的标注。
 function bgStackHitAt(point) {
   return withAnnotationState(bgAnnotationState, () => {
@@ -3498,7 +3742,7 @@ function openBgImageStylePanel() {
   $("#blueBgStage").classList.remove("is-annotating");
   updateBlueBgControls();
   renderBlueBgCanvas();
-  blueBgStatus("图片样式：可调节所选前景图的阴影、圆角和缩放比例。");
+  blueBgStatus("图片样式：可调节所选前景图的阴影、圆角、描边和缩放比例。");
 }
 
 async function applyBgBackgroundFromTiles() {
@@ -3663,7 +3907,48 @@ function syncBgEffectToolbar() {
     $("#bgEffectCornersValue").textContent = bgCornerLabel("1111");
     $("#bgEffectScaleValue").textContent = "—";
   }
+  syncBgStrokeControls();
   syncBgResolutionControls();
+}
+
+function storedBgStrokeCustomColor() {
+  return localStorage.getItem(BG_STROKE_CUSTOM_COLOR_KEY) || BG_STROKE_CUSTOM_COLOR_FALLBACK;
+}
+
+function syncBgStrokeControls() {
+  const layers = selectedBlueBgLayers();
+  const enabled = layers.some(layer => layer.stroke);
+  const toggle = $("#bgEffectStroke");
+  toggle.disabled = !layers.length || bgCrop.active;
+  toggle.checked = layers.length > 0 && Boolean(layers[0].stroke);
+  toggle.indeterminate = layers.some(layer => Boolean(layer.stroke) !== Boolean(layers[0].stroke));
+  $("#bgEffectStrokeControls").hidden = !enabled || bgCrop.active;
+  if (!enabled) return;
+  const { width, color, opacity } = blueBgStrokeStyle(layers.find(layer => layer.stroke));
+  $("#bgEffectStrokeWidth").value = String(width);
+  $("#bgEffectStrokeWidthValue").textContent = `${width} px`;
+  $("#bgEffectStrokeOpacity").value = String(opacity);
+  $("#bgEffectStrokeOpacityValue").textContent = `${opacity}%`;
+  const presets = $$("#bgEffectStrokeColors [data-stroke-color]");
+  const matched = presets.find(button => button.dataset.strokeColor === color);
+  presets.forEach(button => button.classList.toggle("active", button === matched));
+  const customColor = matched ? storedBgStrokeCustomColor() : color;
+  $("#bgEffectStrokeColors .bg-annotation-custom-color").classList.toggle("active", !matched);
+  $("#bgEffectStrokeColors .bg-annotation-color-preview").style.setProperty("--swatch", customColor);
+  $("#bgEffectStrokeColor").value = customColor;
+}
+
+// 多选时只改动用户刚调的那一项，其余描边参数各图保持原样。
+function updateBlueBgLayerStroke(changes) {
+  const layers = selectedBlueBgLayers();
+  if (!layers.length || bgCrop.active) return;
+  layers.forEach(layer => Object.assign(layer, changes));
+  updateBlueBgControls();
+  renderBlueBgCanvas();
+  const { width, color, opacity } = blueBgStrokeStyle(layers[0]);
+  blueBgStatus(layers[0].stroke
+    ? `图片描边 ${width}px · ${color.toUpperCase()} · 不透明度 ${opacity}%`
+    : "已关闭图片描边。");
 }
 
 function updateBlueBgControls() {
@@ -3856,6 +4141,8 @@ async function addBlueBgFiles(fileList, reset = false) {
       y: (blueBgCanvas().height - height) / 2 + offset,
       shadow: true,
       round: true,
+      stroke: false,
+      ...BG_STROKE_DEFAULTS,
       unused: false,
       // 圆角值使用最终 2000px 画布中的绝对像素，不随素材分辨率或缩放
       // 反复变化。已有透明圆角由绘制阶段直接保留原始 alpha。
@@ -4083,7 +4370,7 @@ function scaleAnnotationItemFromAnchor(item, original, anchor, scale) {
   item.y = topLeft.y;
   item.width = Math.max(1, original.width * scale);
   item.height = Math.max(1, original.height * scale);
-  if (original.type === "mask") {
+  if (original.type === "mask" || original.type === "blur") {
     item.cornerRadius = roundedAnnotationPx((Number(original.cornerRadius) || 0) * scale);
   }
 }
@@ -5196,6 +5483,7 @@ function startBgCrop() {
     fitHeight: layer.fitHeight,
     shadow: layer.shadow,
     round: layer.round,
+    stroke: layer.stroke,
   };
   layer.image = original;
   layer.width = size.width * scale;
@@ -5204,6 +5492,7 @@ function startBgCrop() {
   layer.y = backup.y - crop.y * scale;
   layer.shadow = false;
   layer.round = false;
+  layer.stroke = false;
   Object.assign(bgCrop, {
     active: true,
     layerId: layer.id,
@@ -5284,6 +5573,7 @@ function applyBgCrop() {
   layer.y = nextY;
   layer.shadow = backup.shadow;
   layer.round = backup.round;
+  layer.stroke = backup.stroke;
   endBgCropState();
   updateBlueBgControls();
   renderBlueBgCanvas();
@@ -6232,6 +6522,8 @@ function captureBgHistoryState() {
       maskColor: bgAnnotationState.maskColor,
       maskRound: bgAnnotationState.maskRound,
       maskRoundRadius: bgAnnotationState.maskRoundRadius,
+      blurRound: bgAnnotationState.blurRound,
+      blurRoundRadius: bgAnnotationState.blurRoundRadius,
       magnifierColor: bgAnnotationState.magnifierColor,
       magnifierWidth: bgAnnotationState.magnifierWidth,
       shadows: { ...bgAnnotationState.shadows },
@@ -6256,6 +6548,8 @@ function pushBgHistory() {
     layers: snapshot.layers.map(layer => ({
       id: layer.id, materialIndex: layer.materialIndex, x: layer.x, y: layer.y, width: layer.width, height: layer.height,
       shadow: layer.shadow, round: layer.round,
+      stroke: layer.stroke, strokeWidth: layer.strokeWidth,
+      strokeColor: layer.strokeColor, strokeOpacity: layer.strokeOpacity,
       cornerRadius: layer.cornerRadius,
       cornerAuto: layer.cornerAuto,
       corners: bgCornersFromFlags(bgCornerFlags(layer.corners)),
@@ -6312,7 +6606,9 @@ function restoreBgHistory(index) {
   bgAnnotationState.blurStrength = annotations.blurStrength || 6;
   bgAnnotationState.maskColor = annotations.maskColor || "#98b2c0";
   bgAnnotationState.maskRound = Boolean(annotations.maskRound);
-  bgAnnotationState.maskRoundRadius = annotations.maskRoundRadius || 16;
+  bgAnnotationState.maskRoundRadius = annotations.maskRoundRadius ?? 16;
+  bgAnnotationState.blurRound = Boolean(annotations.blurRound);
+  bgAnnotationState.blurRoundRadius = annotations.blurRoundRadius ?? 16;
   bgAnnotationState.magnifierColor = annotations.magnifierColor || ANNOTATION_MAGNIFIER_COLOR;
   bgAnnotationState.magnifierWidth = annotations.magnifierWidth || ANNOTATION_MAGNIFIER_LINE_WIDTH;
   bgAnnotationState.shadows = {
@@ -6915,7 +7211,9 @@ function syncImageEditorOverlays() {
     );
     const roundedWindowSelection = windowRadius > 0;
     selectionOverlay.classList.toggle("is-rounded", roundedWindowSelection);
-    selectionOverlay.style.borderRadius = roundedWindowSelection ? `${windowRadius * displayScale}px` : "";
+    selectionOverlay.style.borderRadius = roundedWindowSelection
+      ? `calc(${windowRadius * displayScale}px * var(--corner-smooth))`
+      : "";
     if (roundedWindowSelection) syncImageEditorRoundedAnts(selectionOverlay, canvas, selection, windowRadius);
   } else {
     selectionOverlay.style.transform = "";
@@ -8150,12 +8448,14 @@ function imageEditorScreenComposite(target, corners, shot, params, scale, notch)
       const rasterAA = Math.max(0.8, scale);
       if (d < -rasterAA) continue;
       if (radius > 0.001) {
-        const rU = radius * du, rV = radius * dv;
-        const uu = u < rU ? u : (u > maxU - rU ? maxU - u : -1);
-        const vv = v < rV ? v : (v > maxV - rV ? maxV - v : -1);
-        if (uu >= 0 && vv >= 0) {
-          const t = Math.hypot((rU - uu) / rU, (rV - vv) / rV);
-          d = Math.min(d, (1 - t) * radius);
+        // 换算成画面像素：到左右边、上下边的距离；圆角范围最多占到短边的一半。
+        const sideX = Math.min(u, maxU - u) / du, sideY = Math.min(v, maxV - v) / dv;
+        const cornerRadius = Math.min(
+          radius, Math.min(maxU / du, maxV / dv) / 2 / CONTINUOUS_CORNER_EXTENT
+        );
+        const cornerExtent = cornerRadius * CONTINUOUS_CORNER_EXTENT;
+        if (sideX < cornerExtent && sideY < cornerExtent) {
+          d = Math.min(d, continuousCornerDistance(sideX / cornerRadius, sideY / cornerRadius) * cornerRadius);
           if (d < -rasterAA) continue;
         }
       }
@@ -9548,21 +9848,6 @@ function applyShearedImageEditorRemoval(source, selection, horizontal) {
   return result;
 }
 
-function traceImageEditorRoundedRect(ctx, width, height, radius) {
-  const r = Math.max(0, Math.min(Number(radius) || 0, width / 2, height / 2));
-  ctx.beginPath();
-  ctx.moveTo(r, 0);
-  ctx.lineTo(width - r, 0);
-  ctx.arcTo(width, 0, width, r, r);
-  ctx.lineTo(width, height - r);
-  ctx.arcTo(width, height, width - r, height, r);
-  ctx.lineTo(r, height);
-  ctx.arcTo(0, height, 0, height - r, r);
-  ctx.lineTo(0, r);
-  ctx.arcTo(0, 0, r, 0, r);
-  ctx.closePath();
-}
-
 function applyImageEditorSelection() {
   const selection = imageEditorState.selection;
   const source = imageEditorState.documentCanvas;
@@ -9594,7 +9879,7 @@ function applyImageEditorSelection() {
     const ctx = result.getContext("2d");
     if (windowExtraction) {
       ctx.save();
-      traceImageEditorRoundedRect(ctx, width, height, selection.windowRadius);
+      continuousRoundedRect(ctx, 0, 0, width, height, Number(selection.windowRadius) || 0);
       ctx.clip();
       ctx.drawImage(source, -x, -y);
       ctx.restore();
@@ -10423,6 +10708,23 @@ function syncBgNumberShadowItems() {
     .forEach(item => { item.shadow = enabled; });
 }
 
+// 遮挡和模糊的圆角控件结构相同，只差 id 里的 Mask / Blur。
+function bgAnnotationRoundControls(kind) {
+  const prefix = `#bgAnnotation${kind === "blur" ? "Blur" : "Mask"}Round`;
+  return { toggle: $(prefix), radius: $(`${prefix}Radius`), value: $(`${prefix}RadiusValue`) };
+}
+
+function syncBgAnnotationRoundControls(kind, selected) {
+  const controls = bgAnnotationRoundControls(kind);
+  const own = selected?.type === kind;
+  const enabled = Boolean(own ? selected.round : annotationState[`${kind}Round`]);
+  const radius = roundedAnnotationPx(own ? selected.cornerRadius : annotationState[`${kind}RoundRadius`], 16);
+  controls.toggle.checked = enabled;
+  controls.radius.disabled = !enabled;
+  controls.radius.value = String(radius);
+  controls.value.textContent = `${radius} px`;
+}
+
 function updateBgAnnotationControls() {
   // 序号阴影是当前画布的统一开关。同步历史快照或粘贴对象后，先把
   // 所有序号的对象状态归一化，避免复选框显示一套、渲染却读另一套。
@@ -10473,15 +10775,9 @@ function updateBgAnnotationControls() {
     : annotationState.maskColor || "#98b2c0";
   syncBgAnnotationColorTiles("mask", maskColor);
   const maskShadow = selected?.type === "mask" ? Boolean(selected.shadow) : Boolean(annotationState.shadows.mask);
-  const maskRound = selected?.type === "mask" ? Boolean(selected.round) : Boolean(annotationState.maskRound);
-  const maskRadius = selected?.type === "mask"
-    ? roundedAnnotationPx(selected.cornerRadius, 16)
-    : roundedAnnotationPx(annotationState.maskRoundRadius, 16);
   $("#bgAnnotationMaskShadow").checked = maskShadow;
-  $("#bgAnnotationMaskRound").checked = maskRound;
-  $("#bgAnnotationMaskRoundRadius").disabled = !maskRound;
-  $("#bgAnnotationMaskRoundRadius").value = String(maskRadius);
-  $("#bgAnnotationMaskRoundRadiusValue").textContent = `${maskRadius} px`;
+  syncBgAnnotationRoundControls("mask", selected);
+  syncBgAnnotationRoundControls("blur", selected);
   if (displayType === "blur") {
     const strength = selected?.type === "blur" ? selected.strength : annotationState.blurStrength;
     $("#bgAnnotationBlurStrength").value = String(strength);
@@ -10752,6 +11048,13 @@ function drawAnnotationItem(ctx, item, includeSelection = false) {
   ctx.restore();
 }
 
+// 遮挡块和模糊块共用的外形：默认直角，开启圆角后用连续曲线。
+function traceAnnotationBlock(ctx, item) {
+  continuousRoundedRect(
+    ctx, item.x, item.y, item.width, item.height, item.round ? Number(item.cornerRadius) || 0 : 0
+  );
+}
+
 function drawAnnotationItemContent(ctx, item, includeSelection = false) {
   if (item.type === "number") {
     const size = annotationNumberSize(item);
@@ -10865,8 +11168,7 @@ function drawAnnotationItemContent(ctx, item, includeSelection = false) {
   }
   if (item.type === "blur") {
     ctx.save();
-    ctx.beginPath();
-    ctx.rect(item.x, item.y, item.width, item.height);
+    traceAnnotationBlock(ctx, item);
     ctx.clip();
     ctx.filter = `blur(${item.strength}px)`;
     ctx.drawImage(annotationState.image, 0, 0);
@@ -10874,19 +11176,8 @@ function drawAnnotationItemContent(ctx, item, includeSelection = false) {
   } else {
     ctx.save();
     ctx.fillStyle = item.color || "#98b2c0";
-    if (item.round) {
-      continuousRoundedRect(
-        ctx,
-        item.x,
-        item.y,
-        item.width,
-        item.height,
-        Math.min(Number(item.cornerRadius) || 0, item.width / 2, item.height / 2)
-      );
-      ctx.fill();
-    } else {
-      ctx.fillRect(item.x, item.y, item.width, item.height);
-    }
+    traceAnnotationBlock(ctx, item);
+    ctx.fill();
     ctx.restore();
   }
 }
@@ -11162,7 +11453,7 @@ function addAnnotationMask() {
     color: annotationState.maskColor || "#98b2c0",
     shadow: Boolean(annotationState.shadows.mask),
     round: Boolean(annotationState.maskRound),
-    cornerRadius: annotationState.maskRoundRadius || 16,
+    cornerRadius: annotationState.maskRoundRadius ?? 16,
   };
   clampAnnotationItem(item);
   appendAnnotationItems(item);
@@ -11186,6 +11477,8 @@ function addAnnotationBlur() {
     height,
     strength: annotationState.blurStrength || 6,
     shadow: Boolean(annotationState.shadows.blur),
+    round: Boolean(annotationState.blurRound),
+    cornerRadius: annotationState.blurRoundRadius ?? 16,
   };
   clampAnnotationItem(item);
   appendAnnotationItems(item);
@@ -11291,28 +11584,29 @@ function updateBgAnnotationShadow(kind, enabled) {
   annotationStatusText(`${value ? "已开启" : "已关闭"}阴影效果 · 共 ${annotationState.items.length} 个标注`);
 }
 
-function updateBgAnnotationMaskRound() {
+function updateBgAnnotationRound(kind) {
   annotationState = bgAnnotationState;
-  const enabled = $("#bgAnnotationMaskRound").checked;
-  annotationState.maskRound = enabled;
+  const enabled = bgAnnotationRoundControls(kind).toggle.checked;
+  annotationState[`${kind}Round`] = enabled;
   selectedAnnotationItems()
-    .filter(item => item.type === "mask")
+    .filter(item => item.type === kind)
     .forEach(item => { item.round = enabled; });
   updateBgAnnotationControls();
   renderAnnotationCanvas(true);
   annotationStatusText(`${enabled ? "已开启" : "已关闭"}圆角效果 · 共 ${annotationState.items.length} 个标注`);
 }
 
-function updateBgAnnotationMaskRadius() {
+function updateBgAnnotationRoundRadius(kind) {
   annotationState = bgAnnotationState;
-  const radius = Number($("#bgAnnotationMaskRoundRadius").value);
-  annotationState.maskRoundRadius = radius;
+  const controls = bgAnnotationRoundControls(kind);
+  const radius = Number(controls.radius.value);
+  annotationState[`${kind}RoundRadius`] = radius;
   selectedAnnotationItems()
-    .filter(item => item.type === "mask")
+    .filter(item => item.type === kind)
     .forEach(item => { item.cornerRadius = radius; });
-  $("#bgAnnotationMaskRoundRadiusValue").textContent = `${radius} px`;
+  controls.value.textContent = `${radius} px`;
   renderAnnotationCanvas(true);
-  annotationStatusText(`遮挡圆角 ${radius}px · 共 ${annotationState.items.length} 个标注`);
+  annotationStatusText(`${kind === "blur" ? "模糊" : "遮挡"}圆角 ${radius}px · 共 ${annotationState.items.length} 个标注`);
 }
 
 function updateAnnotationPenWidth() {
@@ -11551,12 +11845,14 @@ function annotationPointerDown(event) {
         ? {
             strength: annotationState.blurStrength || 6,
             shadow: Boolean(annotationState.shadows.blur),
+            round: Boolean(annotationState.blurRound),
+            cornerRadius: annotationState.blurRoundRadius ?? 16,
           }
         : {
             color: annotationState.maskColor || "#98b2c0",
             shadow: Boolean(annotationState.shadows.mask),
             round: Boolean(annotationState.maskRound),
-            cornerRadius: annotationState.maskRoundRadius || 16,
+            cornerRadius: annotationState.maskRoundRadius ?? 16,
           }),
     };
     appendAnnotationItems(item);
@@ -14077,6 +14373,26 @@ function bind() {
     updateBlueBgLayerOptions();
     pushBgHistory();
   };
+  $("#bgEffectStroke").onchange = () => {
+    updateBlueBgLayerStroke({ stroke: $("#bgEffectStroke").checked });
+    pushBgHistory();
+  };
+  $("#bgEffectStrokeWidth").oninput = event => updateBlueBgLayerStroke({ strokeWidth: Number(event.target.value) });
+  $("#bgEffectStrokeWidth").onchange = pushBgHistory;
+  $("#bgEffectStrokeOpacity").oninput = event => updateBlueBgLayerStroke({ strokeOpacity: Number(event.target.value) });
+  $("#bgEffectStrokeOpacity").onchange = pushBgHistory;
+  $("#bgEffectStrokeColors").onclick = event => {
+    const preset = event.target.closest("[data-stroke-color]");
+    if (!preset && !event.target.closest(".bg-annotation-custom-select")) return;
+    updateBlueBgLayerStroke({ strokeColor: preset?.dataset.strokeColor || $("#bgEffectStrokeColor").value });
+    pushBgHistory();
+  };
+  $("#bgEffectStrokeColor").oninput = event => {
+    const color = event.target.value.toLowerCase();
+    localStorage.setItem(BG_STROKE_CUSTOM_COLOR_KEY, color);
+    updateBlueBgLayerStroke({ strokeColor: color });
+  };
+  $("#bgEffectStrokeColor").onchange = pushBgHistory;
   $("#bgEffectRoundRadius").oninput = () => {
     updateBlueBgLayerRadius();
   };
@@ -14166,12 +14482,15 @@ function bind() {
       pushBgHistory();
     };
   });
-  $("#bgAnnotationMaskRound").onchange = () => {
-    updateBgAnnotationMaskRound();
-    pushBgHistory();
-  };
-  $("#bgAnnotationMaskRoundRadius").oninput = updateBgAnnotationMaskRadius;
-  $("#bgAnnotationMaskRoundRadius").onchange = pushBgHistory;
+  ["mask", "blur"].forEach(kind => {
+    const controls = bgAnnotationRoundControls(kind);
+    controls.toggle.onchange = () => {
+      updateBgAnnotationRound(kind);
+      pushBgHistory();
+    };
+    controls.radius.oninput = () => updateBgAnnotationRoundRadius(kind);
+    controls.radius.onchange = pushBgHistory;
+  });
   $("#blueBgStage").oncontextmenu = blueBgContextMenu;
   $("#blueBgStage").ondblclick = event => withAnnotationState(bgAnnotationState, () => annotationDoubleClick(event));
   $("#blueBgStage").onpointerdown = blueBgStagePointerDown;

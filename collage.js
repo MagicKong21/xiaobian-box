@@ -43,17 +43,6 @@ function collageMod(value, n) {
   return ((value % n) + n) % n;
 }
 
-function collageRoundRectPath(ctx, x, y, w, h, r) {
-  const radius = Math.max(0, Math.min(r, w / 2, h / 2));
-  ctx.beginPath();
-  ctx.moveTo(x + radius, y);
-  ctx.arcTo(x + w, y, x + w, y + h, radius);
-  ctx.arcTo(x + w, y + h, x, y + h, radius);
-  ctx.arcTo(x, y + h, x, y, radius);
-  ctx.arcTo(x, y, x + w, y, radius);
-  ctx.closePath();
-}
-
 // 计算每张卡片在「旋转后坐标系」里的位置。坐标原点是卡片墙中心。
 function collageLayout(width, height, settings) {
   const items = collageState.items;
@@ -131,19 +120,19 @@ function drawCollageCard(ctx, card, unit, settings) {
     ctx.shadowColor = `rgba(16, 24, 40, ${(0.32 * settings.shadow).toFixed(3)})`;
     ctx.shadowBlur = 56 * unit * settings.shadow + 8 * unit;
     ctx.shadowOffsetY = 18 * unit * settings.shadow;
-    collageRoundRectPath(ctx, card.x, card.y, card.w, card.h, radius);
+    continuousRoundedRect(ctx, card.x, card.y, card.w, card.h, radius);
     ctx.fillStyle = "#fff";
     ctx.fill();
     ctx.restore();
   }
   ctx.save();
-  collageRoundRectPath(ctx, card.x, card.y, card.w, card.h, radius);
+  continuousRoundedRect(ctx, card.x, card.y, card.w, card.h, radius);
   ctx.clip();
   ctx.drawImage(card.item.img, card.x, card.y, card.w, card.h);
   ctx.restore();
   // 极淡的描边：白色卡片放在浅色海报上也能看出边界。
   ctx.save();
-  collageRoundRectPath(ctx, card.x, card.y, card.w, card.h, radius);
+  continuousRoundedRect(ctx, card.x, card.y, card.w, card.h, radius);
   ctx.strokeStyle = "rgba(16, 24, 40, .08)";
   ctx.lineWidth = Math.max(1, 1.5 * unit);
   ctx.stroke();

@@ -181,8 +181,11 @@ function framedDrawImage(ctx, image, x, y, width, height, fit) {
 }
 
 function framedRoundRect(ctx, x, y, width, height, radius) {
+  // 电池、开关这类两端是半圆的小零件保持正圆，其余圆角统一用连续曲线。
+  const isPill = !Array.isArray(radius) && radius > 0 && radius * 2 >= Math.min(width, height) - .01;
   ctx.beginPath();
-  ctx.roundRect(x, y, width, height, radius);
+  if (isPill) ctx.roundRect(x, y, width, height, radius);
+  else appendContinuousRoundedRect(ctx, x, y, width, height, radius);
 }
 
 function framedGradient(ctx, x0, y0, x1, y1, stops) {

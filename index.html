@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#ffffff">
   <title>小编盒子</title>
   <link rel="icon" type="image/png" href="./assets/xiaobian-box-dragon-logo.png">
-  <link rel="stylesheet" href="./styles.css?v=20261224-layers1">
+  <link rel="stylesheet" href="./styles.css?v=20261225-corners1">
 </head>
 <body>
   <nav class="tabs" aria-label="工具导航">
@@ -288,6 +288,33 @@
                   <button type="button" data-bg-corner="br" disabled>右下</button>
                 </div>
               </div>
+              <label class="bg-effect-switch-row"><input id="bgEffectStroke" type="checkbox" disabled> 描边效果</label>
+              <div id="bgEffectStrokeControls" class="bg-effect-stroke" hidden>
+                <label class="bg-effect-control">
+                  <span class="bg-effect-control-heading"><span>描边粗细</span><strong id="bgEffectStrokeWidthValue">8 px</strong></span>
+                  <input id="bgEffectStrokeWidth" type="range" min="1" max="60" value="8" step="1">
+                </label>
+                <label class="bg-effect-control">
+                  <span class="bg-effect-control-heading"><span>描边不透明度</span><strong id="bgEffectStrokeOpacityValue">100%</strong></span>
+                  <input id="bgEffectStrokeOpacity" type="range" min="0" max="100" value="100" step="1">
+                </label>
+                <div class="bg-effect-control">
+                  <span class="bg-effect-control-heading"><span>描边颜色</span></span>
+                  <div id="bgEffectStrokeColors" class="bg-annotation-color-grid" role="group" aria-label="描边颜色">
+                    <button type="button" data-stroke-color="#ffffff"><span style="--swatch:#ffffff"></span><strong>白色</strong></button>
+                    <button type="button" data-stroke-color="#111111"><span style="--swatch:#111111"></span><strong>黑色</strong></button>
+                    <button type="button" data-stroke-color="#ff594b"><span style="--swatch:#ff594b"></span><strong>红色</strong></button>
+                    <button type="button" data-stroke-color="#ff9500"><span style="--swatch:#ff9500"></span><strong>橙色</strong></button>
+                    <button type="button" data-stroke-color="#ffd60a"><span style="--swatch:#ffd60a"></span><strong>黄色</strong></button>
+                    <button type="button" data-stroke-color="#34c759"><span style="--swatch:#34c759"></span><strong>绿色</strong></button>
+                    <button type="button" data-stroke-color="#1677ff"><span style="--swatch:#1677ff"></span><strong>蓝色</strong></button>
+                    <div class="bg-annotation-custom-color">
+                      <button class="bg-annotation-custom-select" type="button"><span class="bg-annotation-color-preview" style="--swatch:#8b5cf6"></span><strong>自定义</strong></button>
+                      <label class="bg-annotation-color-picker-trigger" title="设置自定义描边颜色"><input id="bgEffectStrokeColor" type="color" value="#8b5cf6" aria-label="设置自定义描边颜色"></label>
+                    </div>
+                  </div>
+                </div>
+              </div>
               <label class="bg-effect-control bg-effect-size">
                 <span class="bg-effect-control-heading"><span>图片缩放</span><strong id="bgEffectScaleValue">—</strong></span>
                 <input id="bgEffectScale" type="range" value="90" min="10" max="500" step="1" disabled>
@@ -421,6 +448,11 @@
               </div>
               <div id="bgAnnotationBlurControls" class="bg-annotation-control" hidden>
                 <label class="bg-effect-switch-row"><input id="bgAnnotationBlurShadow" type="checkbox"> 阴影效果</label>
+                <label class="bg-effect-switch-row"><input id="bgAnnotationBlurRound" type="checkbox"> 圆角效果</label>
+                <label id="bgAnnotationBlurRadiusControl" class="bg-effect-control">
+                  <span class="bg-effect-control-heading"><span>圆角大小</span><strong id="bgAnnotationBlurRoundRadiusValue">16 px</strong></span>
+                  <input id="bgAnnotationBlurRoundRadius" type="range" min="0" max="80" value="16" step="1" disabled>
+                </label>
                 <span class="bg-effect-control-heading"><span>模糊强度</span><strong id="bgAnnotationBlurStrengthValue">6 px</strong></span>
                 <input id="bgAnnotationBlurStrength" type="range" min="1" max="18" value="6">
               </div>
@@ -669,8 +701,8 @@
           <canvas id="imageEditorCanvas"></canvas>
           <div id="imageEditorSelectionOverlay" class="image-editor-selection-overlay" hidden>
             <svg class="image-editor-selection-ants" aria-hidden="true" focusable="false">
-              <rect class="ants-light"></rect>
-              <rect class="ants-dark"></rect>
+              <path class="ants-light"></path>
+              <path class="ants-dark"></path>
             </svg>
             <i data-selection-handle="nw"></i>
             <i data-selection-handle="n"></i>
@@ -963,10 +995,10 @@
     <button id="canvasTabClose" type="button" role="menuitem">关闭标签页</button>
   </div>
 
-  <script src="./app.js?v=20261224-layers1"></script>
+  <script src="./app.js?v=20261225-corners1"></script>
   <script src="./controls.js?v=20261223-controls1"></script>
   <script src="./workspace.js?v=20261223-workspace1"></script>
-  <script src="./collage.js?v=20261223-workspace1"></script>
-  <script src="./framed.js?v=20261223-workspace2"></script>
+  <script src="./collage.js?v=20261225-corners1"></script>
+  <script src="./framed.js?v=20261225-corners1"></script>
 </body>
 </html>
